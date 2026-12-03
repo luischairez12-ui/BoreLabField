@@ -3,9 +3,18 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Voice rod log: listens only after the headset button or the on-screen button is pressed. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <queries>
         <!-- Only the Mi OS Daily local log provider. No broad package visibility. -->
         <provider android:authorities="com.luis.mios.daily.borelab" />
+        <!-- Needed on Android 11+ to find the phone's speech recognizer and text-to-speech engine. -->
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+        <!-- Lets the end-of-day text open the messaging app. -->
+        <intent><action android:name="android.intent.action.SENDTO" /><data android:scheme="smsto" /></intent>
     </queries>
     <application
         android:label="BoreLab Field"
@@ -13,7 +22,7 @@
         android:roundIcon="@drawable/ic_launcher"
         android:usesCleartextTraffic="false"
         android:allowBackup="false"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@style/BoreLabTheme">
         <activity android:name=".BoreLabActivity"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">

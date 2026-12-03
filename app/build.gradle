@@ -10,8 +10,8 @@ android {
         applicationId 'com.borelab.field'
         minSdk 26
         targetSdk 34
-        versionCode 53
-        versionName '0.33.0'
+        versionCode 152
+        versionName '1.5.2'
     }
 
     buildTypes {
@@ -34,3 +34,13 @@ dependencies {
     implementation 'org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.22'
     implementation 'org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22'
 }
+
+// The web app lives once, in /web at the repo root. It is copied into the APK's
+// assets/web folder at build time, so there is never a second copy to keep in sync.
+def webAssetsDir = layout.buildDirectory.dir("generated/webassets")
+tasks.register('copyWebAssets', Copy) {
+    from("$rootDir/web") { exclude '**/*.test.*' }
+    into(webAssetsDir.map { it.dir('web') })
+}
+android.sourceSets.main.assets.srcDirs += webAssetsDir.get().asFile
+preBuild.dependsOn 'copyWebAssets'

@@ -58,6 +58,7 @@ import java.util.Map;
 
 /** Standalone HDD crew app. Web app assets are local; records use WebView storage. */
 public class BoreLabActivity extends Activity {
+    private final SyncFolderBridge syncFolder=new SyncFolderBridge(this);
     private static final String HOST = "appassets.androidplatform.net";
     private static final String HOME = "https://" + HOST + "/assets/index.html";
     private static final int REQ_LOCATION = 41;
@@ -78,6 +79,8 @@ public class BoreLabActivity extends Activity {
     private String pendingLocationOrigin;
     private byte[] exportBytes;
     private CloseoutFiles closeoutFiles;
+    private DriveBackupBridge driveBackup;
+    private VoiceLogBridge voiceLog;
     private String pendingManualSlot;
     private final ExecutorService manualSearchExecutor = Executors.newSingleThreadExecutor();
 
@@ -93,7 +96,7 @@ public class BoreLabActivity extends Activity {
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         // Identify BoreLab on external map-tile requests while preserving WebView compatibility.
-        settings.setUserAgentString(settings.getUserAgentString() + " BoreLabField/0.18");
+        settings.setUserAgentString(settings.getUserAgentString() + " BoreLabField/1.2");
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
         settings.setGeolocationEnabled(true);
@@ -104,6 +107,11 @@ public class BoreLabActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         closeoutFiles = new CloseoutFiles(this, webView);
         webView.addJavascriptInterface(new FileExportBridge(), "BoreLabNative");
+        webView.addJavascriptInterface(syncFolder, "BoreLabSyncFolder");
+        driveBackup = new DriveBackupBridge(this, webView);
+        webView.addJavascriptInterface(driveBackup, "BoreLabDrive");
+        voiceLog = new VoiceLogBridge(this, webView);
+        webView.addJavascriptInterface(voiceLog, "BoreLabVoice");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
@@ -131,6 +139,19 @@ public class BoreLabActivity extends Activity {
                         startActivity(new Intent(Intent.ACTION_DIAL, uri));
                     } catch (ActivityNotFoundException e) {
                         toast("No dialer app is available on this device.");
+                    }
+                    return true;
+                }
+                if ("sms".equalsIgnoreCase(uri.getScheme()) || "smsto".equalsIgnoreCase(uri.getScheme())) {
+                    try {
+                        Intent text = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + uri.getSchemeSpecificPart().split("\\?")[0]));
+                        String q = uri.toString(), body = null;
+                        int i = q.indexOf("body=");
+                        if (i >= 0) body = Uri.decode(q.substring(i + 5));
+                        if (body != null) text.putExtra("sms_body", body);
+                        startActivity(text);
+                    } catch (Exception e) {
+                        toast("No texting app is available on this device.");
                     }
                     return true;
                 }
@@ -210,6 +231,7 @@ public class BoreLabActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
+        if (voiceLog != null && voiceLog.onPermission(code, results)) return;
         if (code != REQ_LOCATION || pendingLocation == null) return;
         pendingLocation.invoke(pendingLocationOrigin, hasLocation(), false);
         pendingLocation = null;
@@ -238,6 +260,8 @@ public class BoreLabActivity extends Activity {
 
     @Override protected void onActivityResult(int code, int resultCode, Intent data) {
         super.onActivityResult(code, resultCode, data);
+        if(syncFolder.result(code,resultCode,data))return;
+        if (driveBackup != null && driveBackup.result(code, resultCode, data)) return;
         if (closeoutFiles != null && closeoutFiles.onResult(code, resultCode, data)) return;
         if (code == REQ_FILE && fileCallback != null) {
             Uri[] selected = null;
@@ -743,6 +767,20 @@ public class BoreLabActivity extends Activity {
     }
 
     final class FileExportBridge {
+        /**
+         * Keeps Android's edge-swipe Back gesture away from the pull-out tab, so dragging or
+         * tapping the tab does not close the screen. Values are CSS pixels from the page.
+         */
+        @JavascriptInterface public void setTabArea(String side, float top, float height) {
+            runOnUiThread(() -> {
+                if (webView == null || Build.VERSION.SDK_INT < 29) return;
+                float d = getResources().getDisplayMetrics().density;
+                int w = webView.getWidth(), t = Math.max(0, (int) ((top - 24) * d)), h = (int) ((height + 48) * d), strip = (int) (56 * d);
+                android.graphics.Rect r = "left".equals(side) ? new android.graphics.Rect(0, t, strip, t + h) : new android.graphics.Rect(w - strip, t, w, t + h);
+                webView.setSystemGestureExclusionRects(java.util.Collections.singletonList(r));
+            });
+        }
+
         @JavascriptInterface public void importCloseoutPlan(String jobId) { closeoutFiles.importPlan(jobId); }
         @JavascriptInterface public String listCloseoutPlans(String jobId) { return closeoutFiles.listPlans(jobId); }
         @JavascriptInterface public void openCloseoutPlan(String id) { closeoutFiles.openPlan(id); }
@@ -1010,7 +1048,14 @@ public class BoreLabActivity extends Activity {
             });
     }
 
+    /** Headset play/pause runs the voice log while it is on. */
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        if (voiceLog != null && voiceLog.onKey(event)) return true;
+        return super.dispatchKeyEvent(event);
+    }
+
     @Override protected void onDestroy() {
+        if (voiceLog != null) voiceLog.destroy();
         manualSearchExecutor.shutdownNow();
         if (webView != null) { webView.destroy(); webView = null; }
         super.onDestroy();

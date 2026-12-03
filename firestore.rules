@@ -1,0 +1,33 @@
+rules_version = '2';
+// BoreLab crew sync. Paste this into Firebase console > Firestore Database > Rules, then Publish.
+// Only phones that joined a crew (by knowing its 12-character code) can read or write that crew.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    match /crews/{crew} {
+      function signedIn() { return request.auth != null; }
+      function crewDoc() { return get(/databases/$(db)/documents/crews/$(crew)).data; }
+      function member() { return signedIn() && exists(/databases/$(db)/documents/crews/$(crew)/members/$(request.auth.uid)); }
+
+      // Reading one crew by its exact code is how joining checks the code. Listing all crews is not allowed.
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn() && request.resource.data.owner == request.auth.uid && crew.size() == 12;
+      allow update: if signedIn() && resource.data.owner == request.auth.uid && request.resource.data.owner == resource.data.owner;
+      allow delete: if false;
+
+      match /members/{uid} {
+        allow read: if member();
+        allow create: if signedIn() && request.auth.uid == uid
+          && existsAfter(/databases/$(db)/documents/crews/$(crew))
+          && !(uid in getAfter(/databases/$(db)/documents/crews/$(crew)).data.get('banned', []));
+        allow update: if signedIn() && request.auth.uid == uid;
+        allow delete: if signedIn() && (request.auth.uid == uid || crewDoc().owner == request.auth.uid);
+      }
+
+      // Shared records and photos: crew members only.
+      match /{part}/{key} {
+        allow read, write: if (part == 'items' || part == 'photos') && member();
+      }
+    }
+  }
+}

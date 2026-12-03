@@ -1,0 +1,40 @@
+name: Publish BoreLab Field for iPhone (web app)
+
+# Puts the web/ folder online with GitHub Pages (free, HTTPS), so an iPhone can open it in
+# Safari once and add it to the Home Screen. After that it runs with no signal.
+# One-time setup: repo Settings > Pages > Source: GitHub Actions.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Run tests
+        run: node --test tests/*.test.mjs
+      - name: Set up Pages
+        uses: actions/configure-pages@v5
+      - name: Upload the web app
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - name: Publish
+        id: deploy
+        uses: actions/deploy-pages@v4
