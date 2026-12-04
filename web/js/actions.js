@@ -8,7 +8,7 @@ import { dayText, smsLink, jobReport, hitchReport } from './report.js';
 import { hitchInfo, hitchTotals, hitchText } from './hitch.js';
 import { uid, nowIso, today, validLatLon, parseDepth, dayOf } from './util.js';
 import { parseReceipt, guessCategory } from './receipt.js';
-import { lunchFor, shiftTimes, pipeFor } from './hours.js';
+import { lunchFor, shiftTimes, pipeFor, LONG_SHIFT_MIN } from './hours.js';
 
 const PIPE_SIZES = ['', '1"', '1.25"', '1.5"', '2"', '3"', '4"', '6"'];
 
@@ -173,7 +173,8 @@ export async function clockInOut(ctx) {
     if (!(await confirmSheet('Clock out?', open.length + ' on the clock.' + (st0.autoLunch !== false ? ' Lunch (' + (st0.lunchMin ?? 30) + ' min) comes off shifts over ' + (st0.lunchAfterHours ?? 4) + ' hours. You can fix times in Money > Hours.' : ''), 'Clock out'))) return;
     const mine = new Set(open.map((t) => t.id));
     store.update((s) => { for (const t of s.timeEntries) if (mine.has(t.id)) { t.end = now; t.lunchMin = lunchFor(t.start, now, s.settings); } });
-    toast('Clocked out. Hours saved to today.');
+    const long = open.filter((t) => (new Date(now) - new Date(t.start)) / 60000 > LONG_SHIFT_MIN);
+    toast(long.length ? (long.map((t) => t.name || 'Me').join(', ') + ' had been on the clock since ' + dayOf(long[0].start) + '. Fix the end time in Money > Hours.') : 'Clocked out. Hours saved to today.');
     const st = store.get().settings;
     if (st.bossPhone && st.dayTextOnClockOut !== false) setTimeout(() => textDay(today()), 400);
   } else {

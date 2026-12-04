@@ -2,6 +2,7 @@
 // Pure functions, tested in Node. Days are 'YYYY-MM-DD' strings in local time.
 
 import { dayOf } from './util.js';
+import { myMinutesByDay } from './hours.js';
 
 const D = (s) => new Date(s + 'T12:00:00');
 const addDays = (s, n) => { const d = D(s); d.setDate(d.getDate() + n); return dayOf(d); };
@@ -24,27 +25,15 @@ export function hitchInfo(day, { start, on = 17, off = 0 } = {}) {
 /** True when `day` is an on-day of the rotation. */
 export const isOnDay = (day, rot) => !!hitchInfo(day, rot)?.onHitch;
 
-const entryMin = (t, now) => Math.max(0, ((t.end ? new Date(t.end) : now) - new Date(t.start)) / 60000 - (Number(t.lunchMin) || 0));
-
 /**
- * Totals for the days from..to (inclusive): your hours (the longest person's hours each day, like the
- * Hours screen), weekly overtime (Monday to Sunday, over `otAfter` hours), feet drilled, receipts and a pay estimate.
+ * Totals for the days from..to (inclusive): your own hours (see ownEntries in hours.js), weekly overtime
+ * (Monday to Sunday, over `otAfter` hours), feet drilled, receipts and a pay estimate.
  */
-export function hitchTotals(state, from, to, { receipts = [], now = new Date(), today = dayOf(now) } = {}) {
+export function hitchTotals(state, from, to, { receipts = [], now = new Date(), today = dayOf(now), deviceId = '' } = {}) {
   const st = state.settings || {};
-  const perDay = {};
   // With crew sync every phone sees the whole crew's hours. Pay is figured on your own hours only.
-  const mine = String(st.crewSync?.myName || '').trim().toLowerCase();
-  const all = state.timeEntries || [];
-  const own = mine ? all.filter((t) => String(t.name || '').trim().toLowerCase() === mine) : [];
-  for (const t of own.length ? own : all) {
-    const d = dayOf(t.start);
-    if (!d || d < from || d > to) continue;
-    const who = t.name || 'Me';
-    perDay[d] = perDay[d] || {};
-    perDay[d][who] = (perDay[d][who] || 0) + entryMin(t, now);
-  }
-  const dayHours = Object.fromEntries(Object.entries(perDay).map(([d, p]) => [d, Math.max(...Object.values(p)) / 60]));
+  const byDay = myMinutesByDay(state.timeEntries || [], { myName: st.crewSync?.myName, deviceId: deviceId || st.deviceId }, now);
+  const dayHours = Object.fromEntries(Object.entries(byDay).filter(([d]) => d >= from && d <= to).map(([d, m]) => [d, m / 60]));
   const weeks = {};
   for (const [d, h] of Object.entries(dayHours)) {
     const x = D(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
