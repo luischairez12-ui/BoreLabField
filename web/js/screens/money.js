@@ -33,9 +33,10 @@ function hoursView() {
   });
   const total = rows.reduce((a, r) => a + r.min, 0) / 60;
   const otAfter = Number(s.settings.otAfter ?? 40);
+  const crewMin = rows.reduce((a, r) => a + r.entries.filter((t) => !mineIds.has(t.id)).reduce((b, t) => b + entryMinutes(t), 0), 0);
   const label = new Date(days[0] + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' to ' + new Date(days[6] + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   let h = '<div class="card"><div class="between"><button class="menu" data-week="-1" aria-label="Previous week">‹</button><div style="text-align:center"><h3>' + esc(label) + '</h3><div class="big">' + fmt(total, 1) + ' hrs</div></div><button class="menu" data-week="1" aria-label="Next week"' + (weekOffset >= 0 ? ' disabled' : '') + '>›</button></div>' +
-    '<div class="center"><span class="pill ' + (total > otAfter ? 'warn' : 'good') + '">' + (total > otAfter ? fmt(total - otAfter, 1) + ' hrs overtime' : 'Under ' + fmt(otAfter, 0)) + '</span></div><div class="list">';
+    '<div class="center"><span class="pill ' + (total > otAfter ? 'warn' : 'good') + '">' + (total > otAfter ? fmt(total - otAfter, 1) + ' hrs overtime' : 'Under ' + fmt(otAfter, 0)) + '</span>' + (crewMin && mineIds.size ? '<div class="sub">Crew hours (not in your total): ' + fmt(crewMin / 60, 1) + ' hrs</div>' : '') + '</div><div class="list">';
   for (const r of rows) {
     const label2 = new Date(r.d + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
     const first = r.entries[0];
