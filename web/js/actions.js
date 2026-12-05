@@ -351,11 +351,13 @@ export async function setupRotation(ctx) {
     { id: 'hitchOff', label: 'Days home between hitches', type: 'number', value: st.hitchOff ?? 7, required: true },
     { id: 'payRate', label: 'Hourly rate $ (optional, for the pay estimate)', type: 'number', value: st.payRate ?? '' },
     { id: 'perDiem', label: 'Per diem $ a day (optional)', type: 'number', value: st.perDiem ?? '' },
+    { id: 'taxFiling', label: 'Take estimated taxes off the pay estimate', type: 'select', value: st.taxFiling ?? 'single', options: [['single', 'Yes, filing single'], ['', 'No, show pay before taxes']] },
+    { id: 'stateTaxPct', label: 'State income tax % (0 if your state has none, e.g. Texas)', type: 'number', value: st.stateTaxPct ?? '' },
   ], { intro: 'The app counts the days of each hitch from this and keeps repeating it. Pay stays on this phone.' });
   if (!v) return;
   const on = Number(v.hitchOn), off = Number(v.hitchOff);
   if (!(on >= 1 && on <= 120) || !(off >= 0 && off <= 120)) { toast('Days on and days home must be numbers.'); return; }
-  store.update((s) => Object.assign(s.settings, { hitchStart: v.hitchStart, hitchOn: on, hitchOff: off, payRate: v.payRate === '' ? '' : Number(v.payRate), perDiem: v.perDiem === '' ? '' : Number(v.perDiem) }));
+  store.update((s) => Object.assign(s.settings, { hitchStart: v.hitchStart, hitchOn: on, hitchOff: off, payRate: v.payRate === '' ? '' : Number(v.payRate), perDiem: v.perDiem === '' ? '' : Number(v.perDiem), taxFiling: v.taxFiling, stateTaxPct: v.stateTaxPct === '' ? '' : Math.max(0, Math.min(20, Number(v.stateTaxPct) || 0)) }));
   toast('Rotation saved.');
   ctx?.render?.();
 }

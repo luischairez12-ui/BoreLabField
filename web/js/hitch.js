@@ -3,6 +3,7 @@
 
 import { dayOf } from './util.js';
 import { myMinutesByDay } from './hours.js';
+import { estimateTaxes } from './taxes.js';
 
 const D = (s) => new Date(s + 'T12:00:00');
 const addDays = (s, n) => { const d = D(s); d.setDate(d.getDate() + n); return dayOf(d); };
@@ -50,8 +51,18 @@ export function hitchTotals(state, from, to, { receipts = [], now = new Date(), 
   const rate = Number(st.payRate) || 0, perDiem = Number(st.perDiem) || 0, mult = Number(st.otMultiplier ?? 1.5);
   const perDiemDays = st.perDiemWorkedOnly ? Object.keys(dayHours).length : daysSoFar;
   const pay = rate ? reg * rate + ot * rate * mult + perDiem * perDiemDays : null;
+  // Take-home: taxes on the hourly pay only (per diem is normally not taxed). The year is figured
+  // at this hitch's pace so far: pay per day so far x days on per hitch x hitches in a year.
+  let taxes = null, takeHome = null;
+  const wages = rate ? reg * rate + ot * rate * mult : 0;
+  if (rate && st.taxFiling === 'single' && daysSoFar) {
+    const on = Math.max(1, Number(st.hitchOn) || diffDays(from, to) + 1), cycle = on + Math.max(0, Number(st.hitchOff) || 0);
+    const yearWages = wages / daysSoFar * on * (365 / cycle);
+    taxes = estimateTaxes(wages, yearWages, { statePct: st.stateTaxPct });
+    takeHome = Math.round((pay - taxes.total) * 100) / 100;
+  }
   const r1 = (n) => Math.round(n * 10) / 10;
-  return { from, to, hours: r1(hours), reg: r1(reg), ot: r1(ot), daysWorked: Object.keys(dayHours).length, daysSoFar, shots: shots.length, feet, spent: Math.round(spent * 100) / 100, perDiemDays, rate, otRate: Math.round(rate * mult * 100) / 100, perDiem, pay: pay == null ? null : Math.round(pay * 100) / 100, shotList: shots };
+  return { from, to, hours: r1(hours), reg: r1(reg), ot: r1(ot), daysWorked: Object.keys(dayHours).length, daysSoFar, shots: shots.length, feet, spent: Math.round(spent * 100) / 100, perDiemDays, rate, otRate: Math.round(rate * mult * 100) / 100, perDiem, wages: Math.round(wages * 100) / 100, taxes, takeHome, pay: pay == null ? null : Math.round(pay * 100) / 100, shotList: shots };
 }
 
 /** Plain-text end-of-hitch summary for a text message. */

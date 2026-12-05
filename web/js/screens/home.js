@@ -19,7 +19,13 @@ function payLine(t) {
   const parts = [fmt(t.reg, 1) + ' h × ' + money(t.rate)];
   if (t.ot) parts.push(fmt(t.ot, 1) + ' h overtime × ' + money(t.otRate));
   if (t.perDiemDays && t.perDiem) parts.push(t.perDiemDays + ' days × ' + money(t.perDiem));
-  return '<span class="sub">' + parts.join(' + ') + '. Hours match Money > Hours.</span>';
+  let h = '<span class="sub">' + parts.join(' + ') + '. Hours match Money > Hours.</span>';
+  if (t.taxes) {
+    const x = t.taxes;
+    h += '<div class="between"><span class="sub">Take-home after estimated taxes (single)</span><b>' + money(t.takeHome) + '</b></div>' +
+      '<span class="sub">Federal ' + money(x.federal) + ' + Social Security ' + money(x.socialSecurity) + ' + Medicare ' + money(x.medicare) + (x.state ? ' + state ' + money(x.state) : '') + ' = ' + money(x.total) + ' off. Per diem not taxed. A rough guess, your paycheck can differ.</span>';
+  }
+  return h;
 }
 
 function hitchCard() {
