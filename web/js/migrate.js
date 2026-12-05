@@ -15,7 +15,7 @@ export const EMPTY = () => ({
     utilityWarn: true, utilityWarnFt: 15, voiceHeadsetMic: false, rainCheck: true,
     bossName: '', bossPhone: '', dayTextOnClockOut: true,
     autoLunch: true, lunchMin: 30, lunchAfterHours: 4,
-    hitchStart: '', hitchOn: 17, hitchOff: 7, payRate: '', perDiem: '', otAfter: 40, otMultiplier: 1.5, perDiemWorkedOnly: false,
+    hitchStart: '', hitchOn: 17, hitchOff: 7, payRate: '', perDiem: '', otAfter: 40, otMultiplier: 1.5, perDiemWorkedOnly: false, taxFiling: 'single', stateTaxPct: '',
     backup: { auto: true, lastAt: '', lastError: '' },
   },
   crew: [], jobs: [], activeJobId: '', shots: [], markers: [], timeEntries: [], clock: null,

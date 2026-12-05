@@ -14,6 +14,20 @@ import { forecastFor, hoursFor, rainDuring, rainWindows } from '../weather.js';
 const ICON = '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>';
 
 let receiptsCache = [];
+/** How the pay estimate adds up, so it can be checked against a paycheck. */
+function payLine(t) {
+  const parts = [fmt(t.reg, 1) + ' h × ' + money(t.rate)];
+  if (t.ot) parts.push(fmt(t.ot, 1) + ' h overtime × ' + money(t.otRate));
+  if (t.perDiemDays && t.perDiem) parts.push(t.perDiemDays + ' days × ' + money(t.perDiem));
+  let h = '<span class="sub">' + parts.join(' + ') + '. Hours match Money > Hours.</span>';
+  if (t.taxes) {
+    const x = t.taxes;
+    h += '<div class="between"><span class="sub">Take-home after estimated taxes (single)</span><b>' + money(t.takeHome) + '</b></div>' +
+      '<span class="sub">Federal ' + money(x.federal) + ' + Social Security ' + money(x.socialSecurity) + ' + Medicare ' + money(x.medicare) + (x.state ? ' + state ' + money(x.state) : '') + ' = ' + money(x.total) + ' off. Per diem not taxed. A rough guess, your paycheck can differ.</span>';
+  }
+  return h;
+}
+
 function hitchCard() {
   const h = A.currentHitch();
   if (!h) return '<div class="card hitch"><div class="between"><div><h3>Rotation</h3><span class="sub">Set your 17-day hitch to see what day you are on and your hitch totals.</span></div><button class="btn small" data-h="setup">Set up</button></div></div>';
@@ -25,7 +39,7 @@ function hitchCard() {
   const pct = h.offNow ? 100 : Math.round(h.dayNum / h.on * 100);
   return '<div class="card hitch">' + head + '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
     '<div class="stats"><div><b>' + fmt(t.hours, 1) + '</b><small>hours</small></div><div><b>' + fmt(t.ot, 1) + '</b><small>overtime</small></div><div><b>' + fmt(t.feet) + '</b><small>ft drilled</small></div></div>' +
-    (t.pay != null ? '<div class="between"><span class="sub">Pay estimate this hitch' + (t.perDiemDays ? ' (incl. ' + t.perDiemDays + ' days per diem)' : '') + '</span><b>' + money(t.pay) + '</b></div>' : '<button class="chip" data-h="setup">Add your rate to see a pay estimate</button>') +
+    (t.pay != null ? '<div class="between"><span class="sub">Pay estimate this hitch' + (t.perDiemDays ? ' (incl. ' + t.perDiemDays + ' days per diem)' : '') + '</span><b>' + money(t.pay) + '</b></div>' + payLine(t) : '<button class="chip" data-h="setup">Add your rate to see a pay estimate</button>') +
     '<button class="btn' + (h.offNow || h.daysLeft <= 1 ? '' : ' ghost') + '" data-h="report">End-of-hitch report</button><button class="chip" data-h="setup">Edit rotation or pay</button></div>';
 }
 

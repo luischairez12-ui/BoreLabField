@@ -41,3 +41,20 @@ test('crew sync: pay counts only my own hours', async () => {
   const t = hitchTotals(s, '2026-12-01', '2026-12-01', { now: new Date('2026-12-02T00:00:00') });
   assert.equal(t.hours, 6);
 });
+
+test('hitch card matches the Hours screen: "Me" days before a crew name was set still count, with overtime', async () => {
+  const { hitchTotals } = await import('../web/js/hitch.js');
+  const { myMinutesByDay } = await import('../web/js/hours.js');
+  // Luis's week of Nov 30: Mon to Wed logged as "Me", then a crew name was set and Thu to Sat log as "Luis".
+  const E = (name, d, s, e, l = 0) => ({ id: name + d, name, crewId: 'me', by: 'p1', start: `2026-${d}T${s}:00`, end: e ? `2026-${d}T${e}:00` : '', lunchMin: l });
+  const entries = [E('Me', '11-30', '07:00', '21:00'), E('Me', '12-01', '07:00', '21:00'), E('Me', '12-02', '06:30', '17:30', 30),
+    E('Luis', '12-03', '06:30', '11:30'), E('Luis', '12-04', '06:30', '17:30', 30), E('Luis', '12-05', '06:30', '13:30')];
+  const st = { settings: { deviceId: 'p1', crewSync: { myName: 'Luis' }, payRate: 31, perDiem: 30 }, timeEntries: entries, shots: [] };
+  const now = new Date('2026-12-05T14:00:00');
+  const t = hitchTotals(st, '2026-11-30', '2026-12-16', { now, today: '2026-12-05' });
+  const week = Object.values(myMinutesByDay(entries, { myName: 'Luis', deviceId: 'p1' }, now)).reduce((a, b) => a + b, 0) / 60;
+  assert.equal(t.hours, 61); assert.equal(t.hours, week);
+  assert.equal(t.ot, 21); assert.equal(t.reg, 40);
+  assert.equal(t.otRate, 46.5);
+  assert.equal(t.pay, 40 * 31 + 21 * 46.5 + 6 * 30);
+});
