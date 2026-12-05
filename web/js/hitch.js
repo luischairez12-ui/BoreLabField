@@ -51,7 +51,7 @@ export function hitchTotals(state, from, to, { receipts = [], now = new Date(), 
   const perDiemDays = st.perDiemWorkedOnly ? Object.keys(dayHours).length : daysSoFar;
   const pay = rate ? reg * rate + ot * rate * mult + perDiem * perDiemDays : null;
   const r1 = (n) => Math.round(n * 10) / 10;
-  return { from, to, hours: r1(hours), reg: r1(reg), ot: r1(ot), daysWorked: Object.keys(dayHours).length, daysSoFar, shots: shots.length, feet, spent: Math.round(spent * 100) / 100, perDiemDays, pay: pay == null ? null : Math.round(pay * 100) / 100, shotList: shots };
+  return { from, to, hours: r1(hours), reg: r1(reg), ot: r1(ot), daysWorked: Object.keys(dayHours).length, daysSoFar, shots: shots.length, feet, spent: Math.round(spent * 100) / 100, perDiemDays, rate, otRate: Math.round(rate * mult * 100) / 100, perDiem, pay: pay == null ? null : Math.round(pay * 100) / 100, shotList: shots };
 }
 
 /** Plain-text end-of-hitch summary for a text message. */
