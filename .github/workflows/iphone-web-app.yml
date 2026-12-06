@@ -1,6 +1,6 @@
 name: Publish BoreLab Field for iPhone (web app)
 
-# Puts the web/ folder online with GitHub Pages (free, HTTPS), so an iPhone can open it in
+# Puts web/ (BoreLab Field) and supervisor/web/ (BoreLabs Supervisor, at /supervisor/) online with GitHub Pages (free, HTTPS), so an iPhone can open it in
 # Safari once and add it to the Home Screen. After that it runs with no signal.
 # One-time setup: repo Settings > Pages > Source: GitHub Actions.
 
@@ -28,13 +28,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Run tests
-        run: node --test tests/*.test.mjs
+        run: node --test tests/*.test.mjs supervisor/tests/*.test.mjs
+      # Field app at the site root, Supervisor at /supervisor/
+      - name: Put the two web apps together
+        run: |
+          mkdir -p _site
+          cp -r web/. _site/
+          mkdir -p _site/supervisor
+          cp -r supervisor/web/. _site/supervisor/
       - name: Set up Pages
         uses: actions/configure-pages@v5
       - name: Upload the web app
         uses: actions/upload-pages-artifact@v3
         with:
-          path: web
+          path: _site
       - name: Publish
         id: deploy
         uses: actions/deploy-pages@v4

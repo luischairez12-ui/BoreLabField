@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BoreLab orange for Android's own date pickers. -->
+<resources>
+    <style name="SupervisorTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#E46207</item>
+        <item name="android:colorPrimary">#E46207</item>
+        <item name="android:colorControlActivated">#E46207</item>
+    </style>
+</resources>

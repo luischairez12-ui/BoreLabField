@@ -30,6 +30,10 @@ Android app (and iPhone web app) for horizontal directional drilling (HDD) crews
 - **End-of-job PDF report** from the Jobs screen: shots, rod-by-rod depths, as-built GPS points, hours and photos.
 - **Old data comes along.** On first start the new app copies in everything the old app saved on the phone (jobs, shots, markers, hours, crew, equipment, pipe reels, contacts, photos, receipts). The old record stays untouched, and a full copy is kept inside the new data too.
 
+## BoreLabs Supervisor (companion app)
+
+A separate app for supervisors in `supervisor/`: crews' progress, hours, rigs, rotations, calendar and map from crew sync (no locations), plus fast redlines and one-tap as-built sheets. See [supervisor/README.md](supervisor/README.md). It is built by the same workflow (second APK) and published for iPhone at `/supervisor/` on the same Pages site.
+
 ## Download a test APK
 
 1. Open the [Actions tab](https://github.com/luischairez12-ui/BoreLabField/actions) and pick **Build BoreLab Field Android APK**.

@@ -3,6 +3,7 @@ import * as A from '../actions.js';
 import { allReceipts } from '../media.js';
 import { toast, form, photoViewer, actionSheet } from '../ui.js';
 import { esc, dayOf, timeOf, fmt, money } from '../util.js';
+import { entryMinutes, ownEntries, myMinutesByDay, LONG_SHIFT_MIN } from '../hours.js';
 
 const ICON = '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9v.01M18 15v.01"/>';
 let seg = 'hours', weekOffset = 0;
@@ -13,26 +14,33 @@ function weekDays() {
   return Array.from({ length: 7 }, (_, i) => { const x = new Date(mon); x.setDate(mon.getDate() + i); return dayOf(x); });
 }
 
-const entryMinutes = (t) => Math.max(0, ((t.end ? new Date(t.end) : new Date()) - new Date(t.start)) / 60000 - (Number(t.lunchMin) || 0));
+
+/** End time, with the weekday when the shift ended on a later day (so a forgotten clock-out is easy to spot). */
+const endLabel = (t) => !t.end ? 'now' : (dayOf(t.end) !== dayOf(t.start) ? new Date(t.end).toLocaleDateString(undefined, { weekday: 'short' }) + ' ' : '') + timeOf(t.end);
 
 function hoursView() {
   const days = weekDays();
   const s = store.get();
+  const who = { myName: s.settings.crewSync?.myName, deviceId: store.deviceId() };
+  const myByDay = myMinutesByDay(s.timeEntries, who);
+  const { entries: mineList } = ownEntries(s.timeEntries, who);
+  const mineIds = new Set(mineList.map((t) => t.id));
   const rows = days.map((d) => {
-    const entries = s.timeEntries.filter((t) => dayOf(t.start) === d);
-    const people = {};
-    for (const t of entries) people[t.name || 'Me'] = (people[t.name || 'Me'] || 0) + entryMinutes(t);
-    return { d, entries, people };
+    const entries = s.timeEntries.filter((t) => dayOf(t.start) === d).sort((a, b) => (mineIds.has(b.id) - mineIds.has(a.id)) || String(a.start).localeCompare(String(b.start)));
+    const names = new Set(entries.map((t) => t.name || 'Me'));
+    const long = entries.filter((t) => entryMinutes(t) > LONG_SHIFT_MIN);
+    return { d, entries, names, long, min: myByDay[d] || 0 };
   });
-  const mine = (r) => Math.max(0, ...Object.values(r.people), 0);
-  const total = rows.reduce((a, r) => a + mine(r), 0) / 60;
+  const total = rows.reduce((a, r) => a + r.min, 0) / 60;
+  const otAfter = Number(s.settings.otAfter ?? 40);
+  const crewMin = rows.reduce((a, r) => a + r.entries.filter((t) => !mineIds.has(t.id)).reduce((b, t) => b + entryMinutes(t), 0), 0);
   const label = new Date(days[0] + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' to ' + new Date(days[6] + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   let h = '<div class="card"><div class="between"><button class="menu" data-week="-1" aria-label="Previous week">‹</button><div style="text-align:center"><h3>' + esc(label) + '</h3><div class="big">' + fmt(total, 1) + ' hrs</div></div><button class="menu" data-week="1" aria-label="Next week"' + (weekOffset >= 0 ? ' disabled' : '') + '>›</button></div>' +
-    '<div class="center"><span class="pill ' + (total > 40 ? 'warn' : 'good') + '">' + (total > 40 ? fmt(total - 40, 1) + ' hrs overtime' : 'Under 40') + '</span></div><div class="list">';
+    '<div class="center"><span class="pill ' + (total > otAfter ? 'warn' : 'good') + '">' + (total > otAfter ? fmt(total - otAfter, 1) + ' hrs overtime' : 'Under ' + fmt(otAfter, 0)) + '</span>' + (crewMin && mineIds.size ? '<div class="sub">Crew hours (not in your total): ' + fmt(crewMin / 60, 1) + ' hrs</div>' : '') + '</div><div class="list">';
   for (const r of rows) {
     const label2 = new Date(r.d + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
     const first = r.entries[0];
-    h += '<button class="it" data-day="' + r.d + '"><span><b>' + esc(label2) + '</b><small>' + (first ? esc(timeOf(first.start)) + ' to ' + esc(first.end ? timeOf(first.end) : 'now') + (first.lunchMin ? ' · ' + first.lunchMin + ' min lunch' : '') + (Object.keys(r.people).length > 1 ? ' · ' + Object.keys(r.people).length + ' people' : '') : 'Off') + '</small></span><b class="num">' + fmt(mine(r) / 60, 1) + ' h ›</b></button>';
+    h += '<button class="it" data-day="' + r.d + '"><span><b>' + esc(label2) + '</b><small>' + (first ? esc(timeOf(first.start)) + ' to ' + esc(endLabel(first)) + (first.lunchMin ? ' · ' + first.lunchMin + ' min lunch' : '') + (r.names.size > 1 ? ' · ' + r.names.size + ' people' : '') : 'Off') + r.long.map((t) => '<br><span class="danger-text">⚠ ' + esc(t.name || 'Me') + ': ' + fmt(entryMinutes(t) / 60, 0) + ' h on one clock-in. Tap to fix.</span>').join('') + '</small></span><b class="num">' + fmt(r.min / 60, 1) + ' h ›</b></button>';
   }
   h += '</div><span class="sub">Tap a day to fix its times.</span><button class="btn" data-addhours>+ Add missed hours</button><button class="btn ghost" data-copy>Copy timesheet</button><span class="sub">Copies the week as rows you can paste into a text or spreadsheet.</span></div>';
   return h;
@@ -73,7 +81,7 @@ export default {
         const list = store.get().timeEntries.filter((t) => dayOf(t.start) === dy.dataset.day).sort((a, b) => String(a.start).localeCompare(String(b.start)));
         if (!list.length) { A.editHours(ctx, null, dy.dataset.day); return; }
         actionSheet('Fix hours', [
-          ...list.map((t) => ({ label: (t.name || 'Me') + ' · ' + timeOf(t.start) + ' to ' + (t.end ? timeOf(t.end) : 'now'), icon: '✎', run: () => A.editHours(ctx, t) })),
+          ...list.map((t) => ({ label: (t.name || 'Me') + ' · ' + timeOf(t.start) + ' to ' + endLabel(t), icon: '✎', run: () => A.editHours(ctx, t) })),
           { label: 'Add hours this day', icon: '+', hot: true, run: () => A.editHours(ctx, null, dy.dataset.day) },
         ]);
         return;
