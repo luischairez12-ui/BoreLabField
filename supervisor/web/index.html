@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org https://server.arcgisonline.com; connect-src 'self' data: blob: https://tile.openstreetmap.org https://server.arcgisonline.com https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:; font-src 'self' data:; manifest-src 'self'">
+<title>BoreLabs Supervisor</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#14283A">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Supervisor">
+<meta name="format-detection" content="telephone=no">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="supervisor.css">
+</head>
+<body>
+<div class="app" id="app">
+  <header class="top">
+    <button class="menu" id="menuBtn" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <div class="brand">Bore<span>Labs</span> <small class="brand-sub">Supervisor</small></div>
+    <div class="where"><b id="screenName">Crews</b><span id="crewName"></span></div>
+  </header>
+  <main id="view" tabindex="-1"></main>
+  <button class="pulltab" id="pullTab" aria-label="Open menu. Drag up or down to move."><span></span></button>
+  <div class="scrim" id="scrim" hidden></div>
+  <nav class="drawer" id="drawer" aria-label="Menu" aria-hidden="true">
+    <div class="between"><div class="brand">Bore<span>Labs</span> <small class="brand-sub">Supervisor</small></div><button class="menu" id="closeDrawer" aria-label="Close menu">✕</button></div>
+    <div class="tiles" id="tiles"></div>
+  </nav>
+  <button class="fab" id="fab" aria-label="Quick actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  <div class="sheet" id="sheet" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</div>
+<script src="vendor/leaflet/leaflet.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,40 @@
+plugins {
+    id 'com.android.application'
+}
+
+// BoreLabs Supervisor: the supervisor companion to BoreLab Field. Its own app (own icon, own data),
+// installed next to the Field app. Built from the same repo: gradle :supervisor:assembleDebug
+android {
+    namespace 'com.borelab.supervisor'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.borelab.supervisor'
+        minSdk 26
+        targetSdk 34
+        versionCode 100
+        versionName '1.0.0'
+    }
+
+    buildTypes {
+        release { minifyEnabled false }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+}
+
+// The web app lives once, in supervisor/web. It is copied into the APK's assets/web at build time.
+def webAssetsDir = layout.buildDirectory.dir("generated/webassets")
+tasks.register('copyWebAssets', Copy) {
+    from("$projectDir/web") { exclude '**/*.test.*' }
+    into(webAssetsDir.map { it.dir('web') })
+}
+android.sourceSets.main.assets.srcDirs += webAssetsDir.get().asFile
+preBuild.dependsOn 'copyWebAssets'
