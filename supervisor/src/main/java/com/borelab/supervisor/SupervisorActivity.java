@@ -55,7 +55,7 @@ public class SupervisorActivity extends Activity {
 
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
-        s.setUserAgentString(s.getUserAgentString() + " BoreLabsSupervisor/1.0");
+        s.setUserAgentString(s.getUserAgentString() + " BoreLabsSupervisor/1.0.1");
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
         s.setGeolocationEnabled(false);

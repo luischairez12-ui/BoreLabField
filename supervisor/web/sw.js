@@ -4,7 +4,7 @@
 // supervisor/build.gradle; a test checks), and list new files in FILES (a test checks that too).
 // Map tiles are saved separately and are left alone here.
 
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const CACHE = 'borelabs-supervisor-' + VERSION;
 const FILES = [
   './',

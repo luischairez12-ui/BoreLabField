@@ -34,6 +34,10 @@ To look around before adding a real crew, tap **Try it with two sample crews**. 
 - It reuses Field files without changing them: `supervisor/web/js/shared/` and the vendored Firebase, Leaflet and app.css are copies. After changing one in `web/`, run `node tools/sync-shared.mjs`. A test fails if they drift apart.
 - Backup covers settings, crews with their rotations, and redline sheets. On Android it can keep a file in Google Drive automatically. On iPhone use Settings > Save backup file. Crew records come back from crew sync by themselves.
 
+## Building from a zip
+
+Use the stand-alone zip (`BoreLabsSupervisor-vX.zip`, made with `sh tools/make-supervisor-zip.sh <out.zip>`). Its only app module is the Supervisor (`com.borelab.supervisor`). Do not build the Supervisor from a zip of this whole repo: there `:app` is BoreLab Field, and a phone would offer that APK as an update to the Field app.
+
 ## Code
 
 - `supervisor/web/`: the web app (ES modules). `js/summary.js` does the crew math, `js/sync.js` reads crews, `js/redline/` holds the editor, the as-built drawing, the PDF in (PDF.js, vendored) and the PDF out (`pdf.js`, no library).
