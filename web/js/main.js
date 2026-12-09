@@ -7,6 +7,7 @@ import { esc } from './util.js';
 import { startGuard } from './guard.js';
 import { startPwa } from './pwa.js';
 import * as crewSync from './crewsync.js';
+import * as payLock from './paylock.js';
 
 import home from './screens/home.js';
 import map from './screens/map.js';
@@ -44,8 +45,20 @@ export function render(opts = {}) {
   $('jobName').textContent = store.activeJob()?.name || '';
   renderTiles();
   applySide();
+  renderLockBtn();
   s.render($('view'), { go, render, ...opts });
 }
+
+// Lock button in the header, only when a pay PIN is set.
+function renderLockBtn() {
+  const b = $('lockBtn'), on = payLock.pinSet(), shut = payLock.locked();
+  b.hidden = !on;
+  b.classList.toggle('open', on && !shut);
+  b.setAttribute('aria-label', shut ? 'Show pay and money amounts' : 'Hide pay and money amounts');
+  b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/>' + (shut ? '<path d="M8 11V7a4 4 0 0 1 8 0v4"/>' : '<path d="M8 11V7a4 4 0 0 1 7.5-2"/>') + '</svg>';
+}
+$('lockBtn').addEventListener('click', () => { if (payLock.locked()) payLock.unlock(); else payLock.lock(); });
+payLock.onLockChange(() => render());
 
 function renderTiles() {
   $('tiles').innerHTML = SCREENS.map((s) => '<button class="tile" data-go="' + s.id + '"' + (s.id === current ? ' aria-current="page"' : '') + '><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + s.icon + '</svg><b>' + esc(s.title) + '</b><small>' + esc(s.blurb) + '</small></button>').join('');

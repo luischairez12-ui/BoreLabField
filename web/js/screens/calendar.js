@@ -2,7 +2,8 @@ import * as store from '../store.js';
 import * as A from '../actions.js';
 import { allPhotos, allReceipts, deletePhoto } from '../media.js';
 import { photoViewer, toast } from '../ui.js';
-import { esc, dayOf, today, money, fmt } from '../util.js';
+import { esc, dayOf, today, fmt } from '../util.js';
+import { money } from '../paylock.js';
 import { isOnDay } from '../hitch.js';
 
 const ICON = '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="12" cy="15" r="1.4" fill="currentColor"/>';

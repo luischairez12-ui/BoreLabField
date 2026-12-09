@@ -2,7 +2,8 @@ import * as store from '../store.js';
 import * as A from '../actions.js';
 import { allReceipts } from '../media.js';
 import { toast, form, photoViewer, actionSheet } from '../ui.js';
-import { esc, dayOf, timeOf, fmt, money } from '../util.js';
+import { esc, dayOf, timeOf, fmt } from '../util.js';
+import { money, locked, unlockChip } from '../paylock.js';
 import { entryMinutes, ownEntries, myMinutesByDay, LONG_SHIFT_MIN } from '../hours.js';
 
 const ICON = '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9v.01M18 15v.01"/>';
@@ -59,7 +60,7 @@ async function receiptsView() {
   const thisMonth = list.filter((r) => String(r.receiptDate || dayOf(r.addedAt)).startsWith(month));
   const total = thisMonth.reduce((a, r) => a + (Number(r.amount) || 0), 0);
   const jobName = (id) => store.get().jobs.find((j) => j.id === id)?.name || '';
-  return '<div class="card"><div class="between"><div><h3>This month</h3><div class="big">' + money(total) + '</div></div><span class="sub">' + thisMonth.length + ' receipts</span></div><button class="btn" data-receipt>Snap a receipt</button></div>' +
+  return '<div class="card"><div class="between"><div><h3>This month</h3><div class="big">' + money(total) + '</div></div><span class="sub">' + thisMonth.length + ' receipts</span></div>' + (locked() ? unlockChip('Amounts hidden · tap to show') : '') + '<button class="btn" data-receipt>Snap a receipt</button></div>' +
     '<div class="card"><h3>All receipts</h3>' + (list.length ? '<div class="list">' + list.map((r) => '<button class="it" data-r="' + esc(r.id) + '"><span><b>' + esc(r.vendor || 'Receipt') + '</b><small>' + esc([r.receiptDate || dayOf(r.addedAt), r.category, jobName(r.jobId)].filter(Boolean).join(' · ')) + '</small></span><b class="num">' + money(r.amount) + '</b></button>').join('') + '</div>' : '<p class="sub">No receipts yet.</p>') + '</div>';
 }
 

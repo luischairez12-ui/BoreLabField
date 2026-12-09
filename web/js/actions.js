@@ -8,6 +8,7 @@ import { dayText, smsLink, jobReport, hitchReport } from './report.js';
 import { hitchInfo, hitchTotals, hitchText } from './hitch.js';
 import { uid, nowIso, today, validLatLon, parseDepth, dayOf } from './util.js';
 import { parseReceipt, guessCategory } from './receipt.js';
+import { unlock } from './paylock.js';
 import { lunchFor, shiftTimes, pipeFor, LONG_SHIFT_MIN } from './hours.js';
 
 const PIPE_SIZES = ['', '1"', '1.25"', '1.5"', '2"', '3"', '4"', '6"'];
@@ -344,6 +345,7 @@ export async function deleteShot(ctx, shotId) {
 
 // ---------- rotation (hitch) ----------
 export async function setupRotation(ctx) {
+  if (!(await unlock())) return;
   const st = store.get().settings;
   const v = await form('My rotation', [
     { id: 'hitchStart', label: 'First day of this hitch (or the last one)', type: 'date', value: st.hitchStart || today(), required: true },
