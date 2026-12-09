@@ -8,7 +8,7 @@ import { depthText } from '../util.js';
 import { hitchTotals } from '../hitch.js';
 import { allReceipts } from '../media.js';
 import { hasDrive, daysSinceBackup } from '../backup.js';
-import { money } from '../util.js';
+import { money, locked, unlockChip } from '../paylock.js';
 import { forecastFor, hoursFor, rainDuring, rainWindows } from '../weather.js';
 
 const ICON = '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>';
@@ -39,7 +39,7 @@ function hitchCard() {
   const pct = h.offNow ? 100 : Math.round(h.dayNum / h.on * 100);
   return '<div class="card hitch">' + head + '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
     '<div class="stats"><div><b>' + fmt(t.hours, 1) + '</b><small>hours</small></div><div><b>' + fmt(t.ot, 1) + '</b><small>overtime</small></div><div><b>' + fmt(t.feet) + '</b><small>ft drilled</small></div></div>' +
-    (t.pay != null ? '<div class="between"><span class="sub">Pay estimate this hitch' + (t.perDiemDays ? ' (incl. ' + t.perDiemDays + ' days per diem)' : '') + '</span><b>' + money(t.pay) + '</b></div>' + payLine(t) : '<button class="chip" data-h="setup">Add your rate to see a pay estimate</button>') +
+    (t.pay != null && locked() ? unlockChip() : t.pay != null ? '<div class="between"><span class="sub">Pay estimate this hitch' + (t.perDiemDays ? ' (incl. ' + t.perDiemDays + ' days per diem)' : '') + '</span><b>' + money(t.pay) + '</b></div>' + payLine(t) : '<button class="chip" data-h="setup">Add your rate to see a pay estimate</button>') +
     '<button class="btn' + (h.offNow || h.daysLeft <= 1 ? '' : ' ghost') + '" data-h="report">End-of-hitch report</button><button class="chip" data-h="setup">Edit rotation or pay</button></div>';
 }
 

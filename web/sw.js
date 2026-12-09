@@ -4,7 +4,7 @@
 // Bump VERSION whenever any file in web/ changes, so phones pick up the new files.
 // Map tiles are saved separately by js/tiles.js and are left alone here.
 
-const VERSION = '1.5.5';
+const VERSION = '1.6.0';
 const CACHE = 'borelab-app-' + VERSION;
 const FILES = [
   './',
@@ -28,6 +28,8 @@ const FILES = [
   'js/main.js',
   'js/media.js',
   'js/migrate.js',
+  'js/paylock.js',
+  'js/pin.js',
   'js/planner.js',
   'js/printreport.js',
   'js/pwa.js',

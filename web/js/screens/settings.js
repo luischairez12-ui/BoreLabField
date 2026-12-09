@@ -7,6 +7,7 @@ import { isIOS, installed } from '../pwa.js';
 import * as CS from '../crewsync.js';
 import { showCode } from '../crewmerge.js';
 import { APP_VERSION } from '../version.js';
+import * as PL from '../paylock.js';
 
 const ICON = '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>';
 const TITLES = ['Operator', 'Locator', 'Foreman', 'Laborer', 'Truck driver', 'Vac truck', 'Owner', 'Other'];
@@ -80,10 +81,12 @@ export default {
       '<div class="row"><label class="f" for="mph">Average drive speed (mph)<input id="mph" type="number" inputmode="numeric" value="' + esc(st.mph) + '"></label><label class="f" for="allowance">Extra pipe per shot (ft)<input id="allowance" type="number" inputmode="numeric" value="' + esc(st.allowance) + '"></label></div>' +
       '<div class="row"><label class="f" for="rodLengthFt">Rod length (ft)<input id="rodLengthFt" type="number" inputmode="decimal" value="' + esc(st.rodLengthFt) + '"></label></div>' +
       '<p class="sub">Distances are straight lines with ' + Math.round((st.roadFactor - 1) * 100) + '% added for roads.</p></div>' +
-      '<div class="card"><div class="between"><h3>Rotation and pay</h3><button class="btn ghost small" data-a="rotation">' + (st.hitchStart ? 'Edit' : 'Set up') + '</button></div><p class="sub">' + (st.hitchStart ? esc(st.hitchOn) + ' days on, ' + esc(st.hitchOff) + ' days home, counting from ' + esc(st.hitchStart) + '.' + (st.payRate ? ' Rate $' + esc(st.payRate) + '/hr' + (st.perDiem ? ', per diem $' + esc(st.perDiem) + '/day' : '') + '.' + (st.taxFiling === 'single' ? ' Take-home after estimated taxes (single' + (Number(st.stateTaxPct) ? ', state ' + esc(st.stateTaxPct) + '%' : ', no state tax') + ').' : '') : '') : 'Not set yet.') + '</p>' +
+      '<div class="card"><div class="between"><h3>Rotation and pay</h3><button class="btn ghost small" data-a="rotation">' + (st.hitchStart ? 'Edit' : 'Set up') + '</button></div><p class="sub">' + (st.hitchStart ? esc(st.hitchOn) + ' days on, ' + esc(st.hitchOff) + ' days home, counting from ' + esc(st.hitchStart) + '.' + (st.payRate && PL.locked() ? ' Pay hidden by your PIN.' : st.payRate ? ' Rate $' + esc(st.payRate) + '/hr' + (st.perDiem ? ', per diem $' + esc(st.perDiem) + '/day' : '') + '.' + (st.taxFiling === 'single' ? ' Take-home after estimated taxes (single' + (Number(st.stateTaxPct) ? ', state ' + esc(st.stateTaxPct) + '%' : ', no state tax') + ').' : '') : '') : 'Not set yet.') + '</p>' +
         '<div class="row"><label class="f" for="otAfter">Overtime after (hours a week)<input id="otAfter" type="number" inputmode="numeric" value="' + esc(st.otAfter ?? 40) + '"></label><label class="f" for="otMultiplier">Overtime pay ×<input id="otMultiplier" type="number" inputmode="decimal" value="' + esc(st.otMultiplier ?? 1.5) + '"></label></div>' +
         '<label class="check"><input type="checkbox" id="perDiemWorkedOnly"' + (st.perDiemWorkedOnly ? ' checked' : '') + '> Per diem only on days I worked (not every hitch day)</label>' +
         (st.crewSync ? '<p class="sub">Pay and per diem stay on this phone. The crew never sees them, and the pay estimate counts only your own hours.</p>' : '') + '</div>' +
+      '<div class="card"><h3>Pay privacy PIN</h3><p class="sub">' + (PL.pinSet() ? 'On. Pay, per diem, take-home and receipt amounts stay hidden until you type your PIN. Tap the lock at the top to show or hide them. It locks again when you leave the app.' : 'Hide pay, per diem, take-home and receipt amounts behind a 4-digit PIN, so nobody sees what you make when they look at your phone.') + '</p>' +
+        (PL.pinSet() ? '<div class="row"><button class="btn ghost" data-a="pinchange">Change PIN</button><button class="btn ghost" data-a="pinoff">Turn off</button></div>' : '<button class="btn" data-a="pinset">Set a PIN</button>') + '</div>' +
       '<div class="card"><h3>Lunch and hours</h3><label class="check"><input type="checkbox" id="autoLunch"' + (st.autoLunch !== false ? ' checked' : '') + '> Take lunch off automatically when I clock out</label>' +
         '<div class="row"><label class="f" for="lunchMin">Lunch (minutes)<input id="lunchMin" type="number" inputmode="numeric" value="' + esc(st.lunchMin ?? 30) + '"></label><label class="f" for="lunchAfterHours">Only on shifts over (hours)<input id="lunchAfterHours" type="number" inputmode="decimal" value="' + esc(st.lunchAfterHours ?? 4) + '"></label></div>' +
         '<button class="btn ghost" data-go="money">Fix or add hours (forgot to clock in or out)</button></div>' +
@@ -128,6 +131,8 @@ export default {
       const a = e.target.closest('[data-a]')?.dataset.a;
       if (a === 'addcrew') editCrew(ctx);
       if (a === 'rotation') A.setupRotation(ctx);
+      if (a === 'pinset' || a === 'pinchange') { if (await PL.setPin()) ctx.render(); }
+      if (a === 'pinoff') { await PL.removePin(); ctx.render(); }
       if (a === 'shopgps') {
         const p = await gps();
         if (!p) { toast('Could not get a GPS fix. Try again outside.'); return; }
