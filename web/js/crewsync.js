@@ -141,11 +141,16 @@ export async function start() {
 
   stops.push(fb.onSnapshot(fb.collection(db, 'crews', c.code, 'items'), { includeMetadataChanges: true }, (snap) => {
     const changes = [];
+    const local = ready ? localRecords(store.get()) : null;
     for (const ch of snap.docChanges()) {
       const d = ch.doc.data();
       const json = ch.type === 'removed' || d.del ? null : d.json;
       if (known.get(ch.doc.id) === (json ?? DEL)) continue; // our own write coming back
+      const was = known.get(ch.doc.id);
       known.set(ch.doc.id, json ?? DEL);
+      // Changed on this phone in the last second or two and not sent yet (e.g. just tapped Done):
+      // keep this phone's version. The next push sends it, so the crew ends up with it too.
+      if (local && was !== undefined && json != null && local.get(ch.doc.id) && local.get(ch.doc.id).json !== was) continue;
       changes.push({ col: d.col, id: d.id, json });
     }
     const first = !ready;

@@ -1,6 +1,8 @@
 // End-of-day text and end-of-job report contents. Pure functions over the saved data, tested in Node.
 
 import { dayOf, timeOf, depthText } from './util.js';
+import { isBore, isTrench, isLinear, kindName, lengthText } from './worktypes.js';
+import { trenchPoints } from './borepath.js';
 
 const hoursOf = (t, now = new Date()) => Math.max(0, ((t.end ? new Date(t.end) : now) - new Date(t.start)) / 60000 - (Number(t.lunchMin) || 0)) / 60;
 const r1 = (n) => Math.round(n * 10) / 10;
@@ -19,7 +21,7 @@ export function dayText(state, day, { receipts = [], who = '' } = {}) {
   const leftFt = left.reduce((a, s) => a + (Number(s.feet) || 0), 0);
   const lines = [];
   lines.push((job?.name || 'Job') + ' · ' + new Date(day + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }));
-  lines.push(done.length ? 'Done: ' + done.length + ' shot' + (done.length > 1 ? 's' : '') + ', ' + feet + ' ft (' + done.map((s) => s.name + ' ' + s.feet + "'").join(', ') + ')' : 'No shots finished today.');
+  lines.push(done.length ? 'Done: ' + done.length + ' shot' + (done.length > 1 ? 's' : '') + ', ' + feet + ' ft (' + done.map((s) => s.name + (isLinear(s) ? ' ' + (Number(s.feet) > 0 ? s.feet + "'" : lengthText(s)) : '')).join(', ') + ')' : 'No shots finished today.');
   if (drilling.length) lines.push('In progress: ' + drilling.map((s) => s.name).join(', '));
   const deep = done.flatMap((s) => (s.readings || []).map((r) => r.depthIn)).filter((d) => d != null);
   if (deep.length) lines.push('Deepest: ' + depthText(Math.max(...deep)).trim());
@@ -71,12 +73,16 @@ function buildReport(state, { title, label, shopAddress, shots, entries, markers
   const shotName = (id) => shots.find((s) => s.id === id)?.name || '';
   const asbuilt = [];
   for (const s of shots) {
-    if (s.lat !== '' && s.lat != null) asbuilt.push({ kind: 'Entry', name: s.name, lat: Number(s.lat), lon: Number(s.lon), depth: '', size: s.pipeSize || '', details: '', date: dayOf(s.startedAt || s.createdAt), accuracy: '' });
+    if (s.lat !== '' && s.lat != null) asbuilt.push({ kind: isTrench(s) ? 'Trench point A' : isLinear(s) ? 'Entry' : kindName(s), name: s.name, lat: Number(s.lat), lon: Number(s.lon), depth: '', size: s.pipeSize || '', details: '', date: dayOf(s.startedAt || s.createdAt), accuracy: '' });
     for (const r of [...(s.readings || [])].sort((a, b) => (Number(a.rod) || 0) - (Number(b.rod) || 0))) {
       if (r.lat === '' || r.lat == null) continue;
       asbuilt.push({ kind: 'Rod ' + (r.rod ?? ''), name: s.name, lat: Number(r.lat), lon: Number(r.lon), depth: r.depthIn != null ? r1(r.depthIn / 12) : '', size: s.pipeSize || '', details: [depthText(r.depthIn).trim(), r.pitch !== '' && r.pitch != null ? 'pitch ' + r.pitch + '%' : '', r.note, r.accuracy ? 'GPS ±' + r.accuracy + ' ft' : ''].filter(Boolean).join(' · '), date: dayOf(r.at), accuracy: '' });
     }
-    if (s.endLat !== '' && s.endLat != null) asbuilt.push({ kind: 'Exit', name: s.name, lat: Number(s.endLat), lon: Number(s.endLon), depth: '', size: s.pipeSize || '', details: '', date: dayOf(s.completedAt), accuracy: '' });
+    for (const p of isTrench(s) ? trenchPoints(s) : []) {
+      if (p.lat === '' || p.lat == null) continue;
+      asbuilt.push({ kind: 'Trench ' + String(p.label || 'point').toLowerCase(), name: s.name, lat: Number(p.lat), lon: Number(p.lon), depth: '', size: s.pipeSize || '', details: p.accuracy ? 'GPS ±' + p.accuracy + ' ft' : '', date: dayOf(p.at), accuracy: '' });
+    }
+    if (s.endLat !== '' && s.endLat != null) asbuilt.push({ kind: isTrench(s) ? 'Trench point B' : 'Exit', name: s.name, lat: Number(s.endLat), lon: Number(s.endLon), depth: '', size: s.pipeSize || '', details: '', date: dayOf(s.completedAt), accuracy: '' });
   }
   for (const m of markers) asbuilt.push({ kind: name(m.kind), name: m.name || shotName(m.shotId), lat: Number(m.lat), lon: Number(m.lon), depth: '', size: '', details: [m.notes, m.accuracy ? 'GPS ±' + m.accuracy + ' ft' : ''].filter(Boolean).join(' · '), date: dayOf(m.at), accuracy: '' });
   const doneFeet = shots.filter((s) => s.status === 'done').reduce((a, s) => a + (Number(s.feet) || 0), 0);
@@ -91,7 +97,7 @@ function buildReport(state, { title, label, shopAddress, shots, entries, markers
     shots: shots.map((s) => {
       const rs = (s.readings || []).filter((r) => r.depthIn != null).sort((a, b) => (Number(a.rod) || 0) - (Number(b.rod) || 0));
       return {
-        name: s.name, status: { todo: 'To do', drilling: 'Drilling', done: 'Done' }[s.status] || s.status, feet: Number(s.feet) || 0,
+        name: s.name + (isBore(s) || String(s.name).toLowerCase().startsWith(kindName(s).toLowerCase()) ? '' : ' (' + kindName(s).toLowerCase() + ')'), status: { todo: 'To do', drilling: isTrench(s) ? 'In progress' : 'Drilling', done: 'Done' }[s.status] || s.status, feet: Number(s.feet) || 0,
         plannedPipe: (Number(s.feet) || 0) + allowance, actualPipe: s.status === 'done' ? (Number(s.feet) || 0) : '', notes: s.notes || '',
         pipeDiameter: s.pipeSize || '', rodCount: rs.length ? Math.max(...rs.map((r) => Number(r.rod) || 0)) : '',
         entryDepth: rs.length ? depthText(rs[0].depthIn).trim() : '', exitDepth: rs.length ? depthText(rs[rs.length - 1].depthIn).trim() : '',

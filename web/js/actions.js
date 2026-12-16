@@ -10,15 +10,16 @@ import { uid, nowIso, today, validLatLon, parseDepth, dayOf } from './util.js';
 import { parseReceipt, guessCategory } from './receipt.js';
 import { unlock } from './paylock.js';
 import { lunchFor, shiftTimes, pipeFor, LONG_SHIFT_MIN } from './hours.js';
+import { KINDS, kindOf, isBore, isTrench, nextName, coordText, gpsFeet, feetOf } from './worktypes.js';
 
 const PIPE_SIZES = ['', '1"', '1.25"', '1.5"', '2"', '3"', '4"', '6"'];
 
 export async function addShot(ctx, existing = null) {
+  if (existing && !isBore(existing)) return editWork(ctx, existing);
   // Start the GPS fix now but show the form right away; the fix is usually ready by the time you tap Save.
   const fix = existing ? Promise.resolve(null) : gps();
-  const n = store.jobShots().length + 1;
   const v = await form(existing ? 'Edit bore shot' : 'Add bore shot', [
-    { id: 'name', label: 'Name', value: existing?.name || 'Shot ' + String(n).padStart(2, '0'), required: true },
+    { id: 'name', label: 'Name', value: existing?.name || nextName(store.jobShots(), 'bore'), required: true },
     { id: 'feet', label: 'Length (ft)', type: 'number', value: existing?.feet || '', required: true },
     { id: 'pipeSize', label: 'Pipe size', type: 'select', value: existing?.pipeSize || '', options: PIPE_SIZES.map((x) => [x, x || 'Not set']) },
     { id: 'depth', label: 'Depth', value: existing?.depth || '', placeholder: 'e.g. 4 ft' },
@@ -34,7 +35,7 @@ export async function addShot(ctx, existing = null) {
     if (existing) Object.assign(s.shots.find((x) => x.id === id), { ...v, feet });
     else {
       id = uid();
-      s.shots.push({ id, jobId: s.activeJobId, ...v, feet, lat: pos?.lat ?? '', lon: pos?.lon ?? '', endLat: '', endLon: '', status: 'todo', createdAt: nowIso(), startedAt: '', completedAt: '', scheduledDay: '' });
+      s.shots.push({ id, jobId: s.activeJobId, kind: 'bore', ...v, feet, lat: pos?.lat ?? '', lon: pos?.lon ?? '', endLat: '', endLon: '', status: 'todo', createdAt: nowIso(), startedAt: '', completedAt: '', scheduledDay: '' });
     }
   });
   toast((existing ? 'Shot saved. ' : v.name + ' added' + (pos ? ' at your GPS spot. ' : '. ')) + pipeLine(store.get().shots.find((x) => x.id === id)), 5000);
@@ -266,6 +267,7 @@ const toHHMM = (iso) => { const d = new Date(iso); return String(d.getHours()).p
 
 // ---------- shots: start, adjust, finish, delete ----------
 const pipeLine = (shot) => {
+  if (!isBore(shot) && !(isTrench(shot) && feetOf(shot))) return '';
   const st = store.get().settings, need = pipeFor(shot, st.allowance);
   const have = store.pipeOnTruck()[shot.pipeSize || 'No size set'] || 0;
   const tracked = store.get().gear.some((g) => g.type === 'pipe' && !g.archived);
@@ -401,4 +403,152 @@ export async function hitchReportFlow(ctx) {
       window.BoreLabNative.exportPdf('BoreLab_Hitch_' + h.hitchStart + '.pdf', json);
     } },
   ]);
+}
+
+// ---------- trenches, boxes and handholes ----------
+const here = (pos) => coordText(pos.lat, pos.lon) + ' (±' + pos.accuracy + ' ft)';
+
+/** Pick what kind of work to add: bore shot, trench, box or handhole. */
+export function addWork(ctx) {
+  actionSheet('What are you adding?', [
+    { label: 'Bore shot', icon: KINDS.bore.letter, hot: true, run: () => addShot(ctx) },
+    { label: 'Trench · start here (point A)', icon: KINDS.trench.letter, hot: true, run: () => startTrench(ctx) },
+    { label: 'Box job here', icon: KINDS.box.letter, run: () => addSpotJob(ctx, 'box') },
+    { label: 'Handhole job here', icon: KINDS.handhole.letter, run: () => addSpotJob(ctx, 'handhole') },
+  ]);
+}
+
+/** Start a trench where you stand: point A is saved with its GPS coordinates. No length needed yet. */
+export async function startTrench(ctx) {
+  const fix = gps();
+  const v = await form('Start a trench', [
+    { id: 'name', label: 'Name', value: nextName(store.get().shots, 'trench', { day: today() }), required: true },
+    { id: 'pipeSize', label: 'Pipe / conduit size', type: 'select', value: '', options: PIPE_SIZES.map((x) => [x, x || 'Not set']) },
+    { id: 'depth', label: 'Depth', value: '', placeholder: 'e.g. 24 in' },
+    { id: 'notes', label: 'Notes', type: 'textarea', value: '', placeholder: 'Address, what it feeds, crossings…' },
+  ], { submit: 'Start trench here', intro: 'Point A is saved where you are standing now. You do not need the length yet: walk to the end and tap "End here", then type the real length when you have it.' });
+  if (!v) return null;
+  const pos = await fix;
+  const id = uid(), now = nowIso();
+  store.update((s) => {
+    s.shots.push({ id, jobId: s.activeJobId, kind: 'trench', ...v, feet: '', address: '', lat: pos?.lat ?? '', lon: pos?.lon ?? '', accuracy: pos?.accuracy ?? null, endLat: '', endLon: '', points: [], status: 'drilling', createdAt: now, startedAt: now, completedAt: '', scheduledDay: '' });
+  });
+  toast(pos ? v.name + ' started. Point A: ' + here(pos) : v.name + ' started, but there was no GPS fix. Tap "Point A here" when you have signal.', 8000);
+  ctx?.render?.({ select: { type: 'shot', id } });
+  return id;
+}
+
+/** Save a spot along a trench: a bend, or a box / handhole in the middle (also dropped as a map marker). */
+export async function trenchPoint(ctx, shotId, what = 'point') {
+  const x = store.get().shots.find((y) => y.id === shotId);
+  if (!x) return;
+  const pos = await gps();
+  if (!pos) { toast('Could not get a GPS fix, so nothing was saved. Try again in a moment.'); return; }
+  const label = what === 'point' ? 'Point' : store.markerName(what);
+  store.update((s) => {
+    const y = s.shots.find((q) => q.id === shotId);
+    (y.points = y.points || []).push({ id: uid(), at: nowIso(), lat: pos.lat, lon: pos.lon, accuracy: pos.accuracy, label });
+    if (what !== 'point') s.markers.push({ id: uid(), jobId: y.jobId, kind: what, name: y.name + ' ' + label.toLowerCase(), lat: pos.lat, lon: pos.lon, accuracy: pos.accuracy, notes: '', shotId, at: nowIso() });
+    if (y.status === 'todo') { y.status = 'drilling'; y.startedAt = y.startedAt || nowIso(); }
+  });
+  const g = gpsFeet(store.get().shots.find((y) => y.id === shotId));
+  toast(label + ' saved at ' + here(pos) + (g ? '. About ' + g + ' ft from point A so far.' : '.'), 6000);
+  ctx?.render?.();
+}
+
+/** End of the trench: point B saved here, GPS length shown, real length typed now or later. */
+export async function endTrench(ctx, shotId) {
+  const x = store.get().shots.find((y) => y.id === shotId);
+  if (!x) return;
+  toast('Getting your GPS spot…', 15000);
+  const pos = await gps();
+  if (!pos) { toast('Could not get a GPS fix, so point B was not saved. Try again in a moment.'); return; }
+  store.update((s) => {
+    const y = s.shots.find((q) => q.id === shotId);
+    y.endLat = pos.lat; y.endLon = pos.lon; y.endAccuracy = pos.accuracy;
+  });
+  const est = gpsFeet(store.get().shots.find((y) => y.id === shotId));
+  toast('Point B saved: ' + here(pos), 6000);
+  const v = await form('End of ' + x.name, [
+    { id: 'feet', label: 'Actual length (ft)', type: 'number', value: feetOf(x) || '', hint: 'Leave it empty if you will measure it later. The trench shows "needs length" until you type it in.' },
+  ], { submit: 'Trench done', intro: 'Point B: ' + here(pos) + '. By GPS it is about ' + est + ' ft from point A' + ((x.points || []).length ? ' along the points you saved' : '') + '.' });
+  const feet = v ? Number(v.feet) : 0;
+  store.update((s) => {
+    const y = s.shots.find((q) => q.id === shotId);
+    y.estFeet = est;
+    if (v) { y.status = 'done'; y.completedAt = nowIso(); y.startedAt = y.startedAt || y.completedAt; }
+    if (Number.isFinite(feet) && feet > 0) y.feet = feet;
+  });
+  if (v) toast(x.name + ' done' + (feet > 0 ? ': ' + feet + ' ft.' : '. Type the actual length when you have it.'), 6000);
+  ctx?.render?.();
+}
+
+/** Type in (or fix) the real measured length of a trench. */
+export async function trenchLength(ctx, shotId) {
+  const x = store.get().shots.find((y) => y.id === shotId);
+  if (!x) return;
+  const est = gpsFeet(x);
+  const v = await form('Actual length · ' + x.name, [
+    { id: 'feet', label: 'Actual length (ft)', type: 'number', value: feetOf(x) || '', required: true },
+  ], { submit: 'Save length', intro: est ? 'By GPS it is about ' + est + ' ft.' : '' });
+  if (!v) return;
+  const feet = Number(v.feet);
+  if (!Number.isFinite(feet) || feet <= 0) { toast('Length must be a number of feet.'); return; }
+  store.update((s) => { const y = s.shots.find((q) => q.id === shotId); y.feet = feet; y.estFeet = est || y.estFeet || ''; });
+  toast(x.name + ': ' + feet + ' ft saved.');
+  ctx?.render?.();
+}
+
+/** Move a trench's point A or point B to where you are standing. */
+export async function trenchEnd(ctx, shotId, which) {
+  const pos = await gps();
+  if (!pos) { toast('Could not get a GPS fix. Try again in a moment.'); return; }
+  store.update((s) => {
+    const y = s.shots.find((q) => q.id === shotId);
+    if (which === 'end') { y.endLat = pos.lat; y.endLon = pos.lon; y.endAccuracy = pos.accuracy; } else { y.lat = pos.lat; y.lon = pos.lon; y.accuracy = pos.accuracy; }
+  });
+  const t = store.get().shots.find((q) => q.id === shotId);
+  toast((isTrench(t) ? 'Point ' + (which === 'end' ? 'B' : 'A') : 'Spot') + ' saved: ' + here(pos), 6000);
+  ctx?.render?.();
+}
+
+/** A box or handhole job: one spot, a size, to do / done. */
+export async function addSpotJob(ctx, kind) {
+  const fix = gps();
+  const v = await form(KINDS[kind].name + ' job', [
+    { id: 'name', label: 'Name', value: nextName(store.jobShots(), kind, { jobId: store.get().activeJobId }), required: true },
+    { id: 'size', label: 'Size', value: '', placeholder: kind === 'box' ? 'e.g. 24x36, 17x30' : 'e.g. 13x24' },
+    { id: 'address', label: 'Address or cross street', value: '' },
+    { id: 'notes', label: 'Notes', type: 'textarea', value: '' },
+  ], { intro: 'Saved where you are standing now.' });
+  if (!v) return null;
+  const pos = await fix;
+  const id = uid();
+  store.update((s) => { s.shots.push({ id, jobId: s.activeJobId, kind, ...v, feet: '', pipeSize: '', depth: '', lat: pos?.lat ?? '', lon: pos?.lon ?? '', accuracy: pos?.accuracy ?? null, endLat: '', endLon: '', status: 'todo', createdAt: nowIso(), startedAt: '', completedAt: '', scheduledDay: '' }); });
+  toast(v.name + ' added' + (pos ? ' at ' + here(pos) : '. No GPS fix yet.'), 6000);
+  ctx?.render?.({ select: { type: 'shot', id } });
+  return id;
+}
+
+/** Edit a trench, box or handhole (bore shots use the bore shot form). */
+async function editWork(ctx, x) {
+  const k = kindOf(x);
+  const fields = [
+    { id: 'kind', label: 'Type', type: 'select', value: k, options: Object.entries(KINDS).map(([key, d]) => [key, d.name]) },
+    { id: 'name', label: 'Name', value: x.name, required: true },
+  ];
+  if (k === 'trench') fields.push(
+    { id: 'feet', label: 'Actual length (ft)', type: 'number', value: feetOf(x) || '', hint: gpsFeet(x) ? 'By GPS about ' + gpsFeet(x) + ' ft.' : '' },
+    { id: 'pipeSize', label: 'Pipe / conduit size', type: 'select', value: x.pipeSize || '', options: PIPE_SIZES.map((p) => [p, p || 'Not set']) },
+    { id: 'depth', label: 'Depth', value: x.depth || '' });
+  else fields.push({ id: 'size', label: 'Size', value: x.size || '' });
+  fields.push({ id: 'address', label: 'Address or cross street', value: x.address || '' }, { id: 'notes', label: 'Notes', type: 'textarea', value: x.notes || '' });
+  const v = await form('Edit ' + KINDS[k].name.toLowerCase(), fields);
+  if (!v) return null;
+  if (v.feet !== undefined) { const f = Number(v.feet); v.feet = Number.isFinite(f) && f > 0 ? f : ''; }
+  if (v.kind === 'bore' && !(Number(v.feet ?? x.feet) > 0)) { toast('A bore shot needs a length. Add it with Make longer or shorter.'); }
+  store.update((s) => Object.assign(s.shots.find((y) => y.id === x.id), v));
+  toast('Saved.');
+  ctx?.render?.();
+  return x.id;
 }

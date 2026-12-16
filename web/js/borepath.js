@@ -15,12 +15,16 @@ export function orderedReadings(shot) {
   });
 }
 
-/** GPS points from entry, through readings, to exit. */
+/** Points saved along a trench (bends, boxes), in the order they were walked. */
+export const trenchPoints = (shot) => (Array.isArray(shot?.points) ? [...shot.points] : []).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+
+/** GPS points from entry (trench point A), through readings and trench points, to exit (point B). */
 export function pathPoints(shot) {
   const pts = [];
   const entry = gpsOf(shot), exit = gpsOf({ lat: shot?.endLat, lon: shot?.endLon });
   if (entry) pts.push({ ...entry, kind: 'entry' });
   for (const r of orderedReadings(shot)) { const g = gpsOf(r); if (g) pts.push({ ...g, kind: 'reading', reading: r }); }
+  for (const p of trenchPoints(shot)) { const g = gpsOf(p); if (g) pts.push({ ...g, kind: 'point', point: p }); }
   if (exit) pts.push({ ...exit, kind: 'exit' });
   return pts;
 }

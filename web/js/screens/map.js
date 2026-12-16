@@ -10,6 +10,7 @@ import { esc, fmt, dayOf, timeOf, validLatLon, milesBetween, depthText } from '.
 import { SOURCES, tilesForBounds, boundsAround, saveTiles, MAX_SAVE_TILES } from '../tiles.js';
 import { pathPoints, profile, orderedReadings, deepest, pathFeet } from '../borepath.js';
 import { openVoice } from '../voicelog.js';
+import { kindOf, isBore, isTrench, isLinear, kindName, statusName, lengthText, coordText, gpsFeet, feetOf, needsLength, pinLabel, KINDS } from '../worktypes.js';
 
 const ICON = '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/>';
 const L = () => window.L;
@@ -68,7 +69,7 @@ function draw(ctx, opts = {}) {
     const path = pathPoints(s).map((p) => [p.lat, p.lon]);
     path.forEach((p) => pts.push(p));
     if (path.length > 1) {
-      L().polyline(path, { className: 'shotline ' + cls, weight: s.id === selected?.id ? 8 : 6, dashArray: s.status === 'done' ? null : '2 10', lineCap: 'round', lineJoin: 'round' }).addTo(layer).on('click', () => select(ctx, { type: 'shot', id: s.id }));
+      L().polyline(path, { className: 'shotline ' + cls + (isTrench(s) ? ' trench' : ''), weight: s.id === selected?.id ? 8 : 6, dashArray: s.status === 'done' ? null : '2 10', lineCap: 'round', lineJoin: 'round' }).addTo(layer).on('click', () => select(ctx, { type: 'shot', id: s.id }));
     }
     for (const r of orderedReadings(s)) {
       if (!validLatLon(r.lat, r.lon)) continue;
@@ -77,9 +78,10 @@ function draw(ctx, opts = {}) {
         .on('click', () => select(ctx, { type: 'shot', id: s.id }));
     }
     if (validLatLon(s.endLat, s.endLon)) {
-      L().circleMarker([Number(s.endLat), Number(s.endLon)], { radius: 6, className: 'shotend ' + cls }).addTo(layer).on('click', () => select(ctx, { type: 'shot', id: s.id }));
+      const end = L().circleMarker([Number(s.endLat), Number(s.endLon)], { radius: 6, className: 'shotend ' + cls }).addTo(layer).on('click', () => select(ctx, { type: 'shot', id: s.id }));
+      if (isTrench(s)) end.bindTooltip(s.name + ' · point B');
     }
-    L().marker(a, { icon: letterIcon(s.name.replace(/^shot\s*/i, '#').slice(0, 4), 'shot ' + cls + (s.id === selected?.id ? ' sel' : '')) }).addTo(layer).on('click', () => select(ctx, { type: 'shot', id: s.id }));
+    L().marker(a, { icon: letterIcon(pinLabel(s), 'shot k-' + kindOf(s) + ' ' + cls + (s.id === selected?.id ? ' sel' : '')), title: s.name + (isTrench(s) ? ' · point A' : '') }).addTo(layer).on('click', () => select(ctx, { type: 'shot', id: s.id }));
   }
   for (const m of markers) {
     pts.push([m.lat, m.lon]);
@@ -91,25 +93,47 @@ function draw(ctx, opts = {}) {
   else if (pts.length) map.fitBounds(pts, { padding: [40, 40], maxZoom: 18 });
   else map.setView([39.5, -98.35], 4);
   const missing = shots.filter((s) => !validLatLon(s.lat, s.lon)).length;
-  document.getElementById('mapNote').textContent = missing ? missing + ' shot' + (missing > 1 ? 's have' : ' has') + ' no GPS yet. Open it from Jobs and tap "Entry here" when you are standing on it.' : '';
+  document.getElementById('mapNote').textContent = missing ? missing + ' item' + (missing > 1 ? 's have' : ' has') + ' no GPS yet. Open it from Jobs and save its spot when you are standing on it.' : '';
 }
 
 function select(ctx, sel) { selected = sel; renderDetail(ctx); draw(ctx); }
 
+// Photos are read from phone storage, which gets slow once there are many of them. The card is
+// drawn straight away with the photos it showed last time, then again once the fresh list is in.
+const photoCache = new Map();
+const photoKey = (key, id) => key + ':' + id;
 async function photosFor(key, id) {
   const all = await allPhotos();
-  return all.filter((p) => p[key] === id).sort((a, b) => String(b.addedAt).localeCompare(String(a.addedAt)));
+  const list = all.filter((p) => p[key] === id).sort((a, b) => String(b.addedAt).localeCompare(String(a.addedAt)));
+  photoCache.set(photoKey(key, id), list);
+  return list;
+}
+const sameIds = (a, b) => !!a && a.length === b.length && a.every((p, i) => p.id === b[i].id);
+
+let detailRun = 0;
+async function renderDetail(ctx) {
+  const run = ++detailRun;
+  const el = document.getElementById('mapDetail');
+  if (!el) return;
+  draftDetail(ctx, el, null);
+  if (!selected) return;
+  const field = selected.type === 'shot' ? 'shotId' : 'fieldPinId', id = selected.id;
+  const before = photoCache.get(photoKey(field, id));
+  const fresh = await photosFor(field, id);
+  if (!selected || selected.id !== id) return;
+  // Only the newest call redraws, and only when the photos changed, so taps never land on a stale card.
+  if (run === detailRun && el.isConnected && !sameIds(before, fresh)) draftDetail(ctx, el, fresh);
 }
 
-async function renderDetail(ctx) {
-  const el = document.getElementById('mapDetail');
+function draftDetail(ctx, el, freshPhotos) {
   if (!selected) { el.innerHTML = '<p class="sub">Tap a shot or marker to see its photos and notes. The blue dot is you, and the target button under the zoom buttons jumps the map to it. Tap the orange + to drop a coupling, box or other marker where you are standing.</p>'; return; }
   const s = store.get();
   const shop = store.shop();
   if (selected.type === 'shot') {
     const x = s.shots.find((y) => y.id === selected.id);
-    if (!x) { selected = null; return renderDetail(ctx); }
-    const photos = await photosFor('shotId', x.id);
+    if (!x) { selected = null; return draftDetail(ctx, el, null); }
+    const photos = freshPhotos || photoCache.get(photoKey('shotId', x.id)) || [];
+    if (!isBore(x)) { el.innerHTML = workCard(x, photos, shop); return; }
     const dist = shop && validLatLon(x.lat, x.lon) ? ' · ' + milesBetween(shop, { lat: +x.lat, lon: +x.lon }).toFixed(1) + ' mi from shop' : '';
     el.innerHTML = '<div class="card"><div class="between"><div><h2>' + esc(x.name) + '</h2><div class="sub">' + fmt(x.feet) + ' ft' + (x.pipeSize ? ' · ' + esc(x.pipeSize) : '') + (x.depth ? ' · ' + esc(x.depth) + ' deep' : '') + dist + '</div></div></div>' +
       '<div class="seg three">' + [['todo', 'To do'], ['drilling', 'Drilling'], ['done', 'Done']].map(([k, t]) => '<button data-status="' + k + '" aria-pressed="' + (x.status === k) + '">' + t + '</button>').join('') + '</div>' +
@@ -123,13 +147,40 @@ async function renderDetail(ctx) {
       '<div class="row"><button class="btn ghost" data-a="edit">Edit shot</button><button class="btn ghost danger-text" data-a="delshot">Delete shot</button></div></div>';
   } else {
     const m = s.markers.find((y) => y.id === selected.id);
-    if (!m) { selected = null; return renderDetail(ctx); }
-    const photos = await photosFor('fieldPinId', m.id);
+    if (!m) { selected = null; return draftDetail(ctx, el, null); }
+    const photos = freshPhotos || photoCache.get(photoKey('fieldPinId', m.id)) || [];
     el.innerHTML = '<div class="card"><div class="between"><div><h2>' + esc(store.markerName(m.kind)) + (m.name ? ' · ' + esc(m.name) : '') + '</h2><div class="sub">Saved ' + esc(dayOf(m.at)) + ' ' + esc(timeOf(m.at)) + (m.accuracy ? ' · GPS ±' + m.accuracy + ' ft' : '') + '</div></div></div>' +
       (m.notes ? '<p>' + esc(m.notes) + '</p>' : '') + photoStrip(photos) +
       '<div class="row"><button class="btn ghost" data-a="mphoto">+ Photo</button><button class="btn ghost" data-a="medit">Edit notes</button></div>' +
       '<div class="row"><a class="btn" href="https://www.google.com/maps/dir/?api=1&destination=' + m.lat + ',' + m.lon + '" target="_blank" rel="noopener noreferrer">Navigate here</a><button class="btn ghost danger-text" data-a="mdel">Delete</button></div></div>';
   }
+}
+
+const coordRow = (label, lat, lon, acc) => '<div class="between coord"><span><small>' + esc(label) + '</small><b>' + (coordText(lat, lon) ? esc(coordText(lat, lon)) : 'Not saved yet') + '</b>' + (acc ? '<small> ±' + esc(acc) + ' ft</small>' : '') + '</span>' + (coordText(lat, lon) ? '<button class="chip" data-copy="' + esc(coordText(lat, lon)) + '">Copy</button>' : '') + '</div>';
+const seg = (x) => '<div class="seg three">' + ['todo', 'drilling', 'done'].map((k) => '<button data-status="' + k + '" aria-pressed="' + (x.status === k) + '">' + statusName(x, k) + '</button>').join('') + '</div>';
+const navBtn = (x) => (validLatLon(x.lat, x.lon) ? '<a class="btn" href="https://www.google.com/maps/dir/?api=1&destination=' + x.lat + ',' + x.lon + '" target="_blank" rel="noopener noreferrer">Navigate here</a>' : '');
+
+// Trench, box or handhole: GPS spots, length or size, and the buttons for each step.
+function workCard(x, photos, shop) {
+  const dist = shop && validLatLon(x.lat, x.lon) ? milesBetween(shop, { lat: +x.lat, lon: +x.lon }).toFixed(1) + ' mi from shop' : '';
+  let h = '<div class="card"><div class="between"><div><small class="kind">' + esc(kindName(x)) + '</small><h2>' + esc(x.name) + '</h2><div class="sub">' + esc([lengthText(x), x.pipeSize, x.depth ? x.depth + ' deep' : '', dist].filter(Boolean).join(' · ')) + '</div></div></div>' + seg(x);
+  if (isTrench(x)) {
+    const g = gpsFeet(x), boxes = store.get().markers.filter((m) => m.shotId === x.id);
+    const hasB = validLatLon(x.endLat, x.endLon);
+    h += coordRow('Point A (start)', x.lat, x.lon, x.accuracy) + coordRow('Point B (end)', x.endLat, x.endLon, x.endAccuracy) +
+      '<div class="stats work"><div><b>' + (g ? fmt(g) : '–') + '</b><small>ft by GPS</small></div><div><b>' + (feetOf(x) ? fmt(feetOf(x)) : '–') + '</b><small>actual ft</small></div><div><b>' + boxes.length + '</b><small>box' + (boxes.length === 1 ? '' : 'es') + ' / HH</small></div></div>' +
+      (needsLength(x) ? '<div class="verdict warn">Type in the actual length when you have measured it.</div>' : '') +
+      (x.notes ? '<p>' + esc(x.notes) + '</p>' : '') + photoStrip(photos);
+    if (!hasB && x.status !== 'done') h += '<div class="row"><button class="btn" data-a="tbox">+ Box here</button><button class="btn" data-a="thh">+ Handhole here</button></div>' +
+      '<div class="row"><button class="btn ghost" data-a="tpoint">+ Point here (bend)</button><button class="btn ghost" data-a="photo">+ Photo</button></div>' +
+      '<button class="btn big-btn exit" data-a="tend">End here · point B</button>';
+    else h += '<div class="row"><button class="btn' + (needsLength(x) ? '' : ' ghost') + '" data-a="tlen">' + (feetOf(x) ? 'Fix actual length' : 'Enter actual length') + '</button><button class="btn ghost" data-a="photo">+ Photo</button></div>';
+    h += '<div class="row">' + navBtn(x) + (validLatLon(x.lat, x.lon) ? '' : '<button class="btn ghost" data-a="ta">Point A here</button>') + (hasB ? '<button class="btn ghost" data-a="tb">Move point B here</button>' : '') + '</div>';
+  } else {
+    h += coordRow('Spot', x.lat, x.lon, x.accuracy) + (x.address ? '<p class="sub">' + esc(x.address) + '</p>' : '') + (x.notes ? '<p>' + esc(x.notes) + '</p>' : '') + photoStrip(photos) +
+      '<div class="row"><button class="btn ghost" data-a="photo">+ Photo</button><button class="btn ghost" data-a="ta">Move spot here</button></div><div class="row">' + navBtn(x) + '</div>';
+  }
+  return h + '<div class="row"><button class="btn ghost" data-a="edit">Edit</button><button class="btn ghost danger-text" data-a="delshot">Delete</button></div></div>';
 }
 
 // Depth profile drawn as a simple side view: ground line on top, bore below it.
@@ -161,11 +212,20 @@ const photoStrip = (photos) => (photos.length ? '<div class="photos">' + photos.
 
 async function onDetailClick(e, ctx) {
   const st = e.target.closest('[data-status]');
-  if (st) { await A.setShotStatus(null, selected.id, st.dataset.status); renderDetail(ctx); draw(ctx); return; }
+  if (st) {
+    // Show the tap right away, then save.
+    st.parentElement.querySelectorAll('[data-status]').forEach((b) => b.setAttribute('aria-pressed', String(b === st)));
+    const x = store.get().shots.find((y) => y.id === selected.id);
+    await A.setShotStatus(null, selected.id, st.dataset.status);
+    if (x) toast(x.name + ': ' + statusName(x).toLowerCase() + '.');
+    renderDetail(ctx); draw(ctx); return;
+  }
   const rd = e.target.closest('[data-reading]');
   if (rd) { A.addReading({ render: () => { renderDetail(ctx); draw(ctx); } }, selected.id, rd.dataset.reading); return; }
   const ph = e.target.closest('[data-photo]');
   if (ph) { viewPhoto(ph.dataset.photo, ph.src, ctx); return; }
+  const cp = e.target.closest('[data-copy]');
+  if (cp) { try { await navigator.clipboard.writeText(cp.dataset.copy); toast('Copied ' + cp.dataset.copy); } catch (_) { toast(cp.dataset.copy, 8000); } return; }
   const a = e.target.closest('[data-a]')?.dataset.a;
   if (!a) return;
   const rerender = { render: () => { renderDetail(ctx); draw(ctx); } };
@@ -176,6 +236,13 @@ async function onDetailClick(e, ctx) {
   if (a === 'reading') A.addReading(rerender, selected.id);
   if (a === 'voice') openVoice(rerender, selected.id);
   if (a === 'adjust') A.adjustShot(rerender, selected.id);
+  if (a === 'tpoint') A.trenchPoint(rerender, selected.id, 'point');
+  if (a === 'tbox') A.trenchPoint(rerender, selected.id, 'box');
+  if (a === 'thh') A.trenchPoint(rerender, selected.id, 'handhole');
+  if (a === 'tend') A.endTrench(rerender, selected.id);
+  if (a === 'tlen') A.trenchLength(rerender, selected.id);
+  if (a === 'ta') A.trenchEnd(rerender, selected.id, 'start');
+  if (a === 'tb') A.trenchEnd(rerender, selected.id, 'end');
   if (a === 'delshot') { if (await A.deleteShot(null, selected.id)) { selected = null; rerender.render(); } }
   if (a === 'mphoto') A.addPhoto(rerender, { markerId: selected.id });
   if (a === 'medit') {
@@ -263,7 +330,7 @@ export default {
     if (ctx.select) selected = ctx.select;
     el.innerHTML =
       (dayFilter ? '<div class="verdict good between">Showing ' + esc(dayFilter) + ' only<button class="chip" data-clearday>Show all days</button></div>' : '') +
-      '<div class="chips">' + [['all', 'All shots'], ['todo', 'To do'], ['done', 'Done']].map(([k, t]) => '<button class="chip" data-filter="' + k + '" aria-pressed="' + (filter === k) + '">' + t + '</button>').join('') +
+      '<div class="chips">' + [['all', 'All work'], ['todo', 'To do'], ['done', 'Done']].map(([k, t]) => '<button class="chip" data-filter="' + k + '" aria-pressed="' + (filter === k) + '">' + t + '</button>').join('') +
       '<button class="chip" data-scope aria-pressed="' + (scope === 'all') + '">' + (scope === 'all' ? 'All jobs' : 'This job') + '</button>' +
       '<button class="chip" data-layer aria-pressed="' + (store.get().settings.mapLayer === 'satellite') + '">' + (store.get().settings.mapLayer === 'satellite' ? 'Satellite' : 'Street') + '</button>' +
       '<button class="chip" data-saveoffline>Save area offline</button></div>' +
@@ -295,6 +362,9 @@ export default {
     ...['coupling', 'box', 'handhole', 'tie-in'].map((k, i) => ({ label: store.markerName(k), icon: store.markerLetter(k), hot: i < 2, run: () => A.dropMarker(ctx, k) })),
     { label: 'Marked utility (paint/flag)', icon: '⚠', run: () => A.pickUtility(ctx) },
     { label: 'Bore shot here', icon: 'S', run: () => A.addShot(ctx) },
+    { label: 'Start trench here (point A)', icon: KINDS.trench.letter, run: () => A.startTrench(ctx) },
+    { label: 'Box job here', icon: KINDS.box.letter, run: () => A.addSpotJob(ctx, 'box') },
+    { label: 'Handhole job here', icon: KINDS.handhole.letter, run: () => A.addSpotJob(ctx, 'handhole') },
     { label: 'Photo', icon: 'P', run: () => A.addPhoto(ctx) },
     { label: 'Other marker', icon: '★', run: () => A.dropMarker(ctx, 'custom') },
   ],
