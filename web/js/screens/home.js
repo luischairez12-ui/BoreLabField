@@ -10,6 +10,7 @@ import { allReceipts } from '../media.js';
 import { hasDrive, daysSinceBackup } from '../backup.js';
 import { money, locked, unlockChip } from '../paylock.js';
 import { forecastFor, hoursFor, rainDuring, rainWindows } from '../weather.js';
+import { isBore, trenchOpen, needsLength, coordText, gpsFeet, lengthText, KINDS } from '../worktypes.js';
 
 const ICON = '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>';
 
@@ -75,7 +76,8 @@ const tomorrowDay = () => { const d = new Date(); d.setDate(d.getDate() + 1); re
 function planCard() {
   lastPlan = null;
   const st = store.get().settings;
-  const shots = store.jobShots().filter((s) => s.status !== 'done');
+  // Only bore shots are planned: trenches have no length until they are dug, boxes have none at all.
+  const shots = store.jobShots().filter((s) => s.status !== 'done' && isBore(s));
   let h = '<div class="card"><h3>Plan my day</h3>';
   if (!shots.length) return h + '<p class="sub">No shots left on this job. Tap + to add a bore shot.</p></div>';
   h += '<div class="row"><label class="f" for="planStart">Start<input id="planStart" type="time" value="' + esc(st.planStart) + '"></label><label class="f" for="planFinish">Finish by<input id="planFinish" type="time" value="' + esc(st.planFinish) + '"></label></div>' +
@@ -135,7 +137,7 @@ function tomorrowCard() {
 
 // Drill mode: the three things you do in the field, one tap each.
 function drillCard() {
-  const shots = store.jobShots();
+  const shots = store.jobShots().filter(isBore);
   const cur = shots.find((x) => x.status === 'drilling');
   if (cur) {
     const rs = cur.readings || [];
@@ -151,18 +153,45 @@ function drillCard() {
   return '<div class="card drill"><h3>At the entry pit?</h3>' +
     (todo.length ? '<button class="btn big-btn" data-d="start">Start a shot</button>' : '') +
     '<button class="btn ' + (todo.length ? 'ghost' : 'big-btn') + '" data-d="new">New shot · entry pit here</button>' +
+    '<button class="btn ghost" data-t="start">Start a trench · point A here</button>' +
     '<p class="sub">Starting saves the entry pit where you stand. Then tap Next rod at each rod, and Exit pit at the end.</p></div>';
 }
 
+// Trench in progress: point A coordinates, length so far, and one tap for each step.
+function trenchCards() {
+  const all = store.jobShots();
+  const open = all.filter(trenchOpen);
+  const late = all.filter(needsLength);
+  let h = '';
+  for (const t of open) {
+    const g = gpsFeet(t), boxes = store.get().markers.filter((m) => m.shotId === t.id).length;
+    h += '<div class="card drill"><div class="between"><div><h3>Trenching now</h3><h2>' + esc(t.name) + '</h2><div class="sub">Point A: ' + esc(coordText(t.lat, t.lon) || 'no GPS yet') + (g ? ' · about ' + fmt(g) + ' ft so far' : '') + (boxes ? ' · ' + boxes + ' box' + (boxes === 1 ? '' : 'es') : '') + '</div></div></div>' +
+      '<div class="row"><button class="btn" data-t="box" data-id="' + esc(t.id) + '">+ Box here</button><button class="btn ghost" data-t="point" data-id="' + esc(t.id) + '">+ Point (bend)</button></div>' +
+      '<button class="btn big-btn exit" data-t="end" data-id="' + esc(t.id) + '">End here · point B</button>' +
+      '<button class="chip" data-t="map" data-id="' + esc(t.id) + '">See it on the map</button></div>';
+  }
+  if (late.length) h += '<div class="card"><h3>Needs actual length</h3><div class="list">' + late.map((t) => '<button class="it" data-t="len" data-id="' + esc(t.id) + '"><span><b>' + esc(t.name) + '</b><small>' + esc(lengthText(t)) + '</small></span><span class="pill warn">Type it in</span></button>').join('') + '</div></div>';
+  return h;
+}
+
+function trenchClick(t, id, ctx) {
+  if (t === 'start') A.startTrench(ctx);
+  if (t === 'box') A.trenchPoint(ctx, id, 'box');
+  if (t === 'point') A.trenchPoint(ctx, id, 'point');
+  if (t === 'end') A.endTrench(ctx, id);
+  if (t === 'len') A.trenchLength(ctx, id);
+  if (t === 'map') ctx.go('map', { select: { type: 'shot', id }, fit: true });
+}
+
 async function drillClick(d, ctx) {
-  const cur = store.jobShots().find((x) => x.status === 'drilling');
+  const cur = store.jobShots().filter(isBore).find((x) => x.status === 'drilling');
   if (d === 'rod' && cur) A.addReading(ctx, cur.id);
   if (d === 'voice' && cur) openVoice(ctx, cur.id);
   if (d === 'adjust' && cur) A.adjustShot(ctx, cur.id);
   if (d === 'exit' && cur) A.finishShot(ctx, cur.id);
   if (d === 'new') { const id = await A.addShot(null); if (id) await A.startShot(ctx, id); }
   if (d === 'start') {
-    const todo = store.jobShots().filter((x) => x.status === 'todo');
+    const todo = store.jobShots().filter((x) => x.status === 'todo' && isBore(x));
     actionSheet('Which shot are you starting?', todo.map((x) => ({ label: x.name + ' · ' + fmt(x.feet) + ' ft', icon: 'S', run: async () => {
       const here = !validLatLon(x.lat, x.lon) || await confirmSheet('Are you at the entry pit?', 'Save the entry pit for ' + x.name + ' where you are standing now?', 'Yes, save it here');
       A.startShot(ctx, x.id, { moveEntry: here });
@@ -194,11 +223,13 @@ export default {
   render(el, ctx) {
     allReceipts().then((r) => { const changed = r.length !== receiptsCache.length; receiptsCache = r; if (changed && store.get().settings.hitchStart && el.isConnected && document.querySelector('.card.hitch')) ctx.render(); }).catch(() => {});
     rerender = () => { if (el.isConnected && document.getElementById('planStart')) ctx.render(); };
-    el.innerHTML = backupNudge() + hitchCard() + clockCard() + drillCard() + planCard() + loadCard() + tomorrowCard() + progressCard();
+    el.innerHTML = backupNudge() + hitchCard() + clockCard() + trenchCards() + drillCard() + planCard() + loadCard() + tomorrowCard() + progressCard();
     el.onclick = (e) => {
       if (e.target.closest('[data-a="clock"]')) { A.clockInOut(ctx); return; }
       const hb = e.target.closest('[data-h]');
       if (hb) { if (hb.dataset.h === 'report') A.hitchReportFlow(ctx); else A.setupRotation(ctx); return; }
+      const tb = e.target.closest('[data-t]');
+      if (tb) { trenchClick(tb.dataset.t, tb.dataset.id, ctx); return; }
       const d = e.target.closest('[data-d]');
       if (d) drillClick(d.dataset.d, ctx);
     };
@@ -209,6 +240,8 @@ export default {
   },
   fab: (ctx) => [
     { label: 'Bore shot', icon: 'S', hot: true, run: () => A.addShot(ctx) },
+    { label: 'Trench · start here', icon: KINDS.trench.letter, hot: true, run: () => A.startTrench(ctx) },
+    { label: 'Box or handhole job', icon: KINDS.box.letter, run: () => A.addWork(ctx) },
     { label: 'Photo', icon: 'P', hot: true, run: () => A.addPhoto(ctx) },
     { label: A.clockedIn().length ? 'Clock out' : 'Clock in', icon: '⏱', run: () => A.clockInOut(ctx) },
     { label: 'Receipt', icon: '$', run: () => A.addReceipt(ctx) },

@@ -5,6 +5,7 @@
 
 import { EMPTY, fromLegacy, defaultManuals } from './migrate.js';
 import { uid, nowIso, dayOf, validLatLon } from './util.js';
+import { KINDS, kindOf, lengthText, isTrench } from './worktypes.js';
 
 const KEY = 'borelab-v2';
 const LEGACY_KEY = 'borelab-field-v0.1';
@@ -106,9 +107,10 @@ export function dayRecords(day) {
   const items = [];
   const jobName = (id) => state.jobs.find((j) => j.id === id)?.name || '';
   for (const s of state.shots) {
-    if (dayOf(s.completedAt) === day) items.push({ at: s.completedAt, icon: 'S', title: s.name + ' done · ' + s.feet + ' ft', sub: jobName(s.jobId) + (s.pipeSize ? ' · ' + s.pipeSize : ''), ref: { shot: s.id } });
-    else if (dayOf(s.startedAt) === day) items.push({ at: s.startedAt, icon: 'S', title: s.name + ' started', sub: jobName(s.jobId), ref: { shot: s.id } });
-    else if (dayOf(s.createdAt) === day) items.push({ at: s.createdAt, icon: 'S', title: s.name + ' added · ' + s.feet + ' ft', sub: jobName(s.jobId), ref: { shot: s.id } });
+    const icon = KINDS[kindOf(s)].letter, len = lengthText(s) ? ' · ' + lengthText(s) : '';
+    if (dayOf(s.completedAt) === day) items.push({ at: s.completedAt, icon, title: s.name + ' done' + len, sub: jobName(s.jobId) + (s.pipeSize ? ' · ' + s.pipeSize : ''), ref: { shot: s.id } });
+    else if (dayOf(s.startedAt) === day) items.push({ at: s.startedAt, icon, title: s.name + ' started', sub: jobName(s.jobId) + (isTrench(s) && validLatLon(s.lat, s.lon) ? ' · point A ' + Number(s.lat).toFixed(6) + ', ' + Number(s.lon).toFixed(6) : ''), ref: { shot: s.id } });
+    else if (dayOf(s.createdAt) === day) items.push({ at: s.createdAt, icon, title: s.name + ' added' + len, sub: jobName(s.jobId), ref: { shot: s.id } });
   }
   for (const m of state.markers) if (dayOf(m.at) === day) items.push({ at: m.at, icon: markerLetter(m.kind), title: markerName(m.kind) + (m.name ? ' · ' + m.name : ''), sub: jobName(m.jobId) + ' · saved by GPS', ref: { marker: m.id } });
   for (const n of state.notes) if (n.day === day) items.push({ at: n.at, icon: 'N', title: n.text, sub: jobName(n.jobId) });
