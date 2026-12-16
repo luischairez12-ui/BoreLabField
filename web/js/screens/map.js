@@ -98,20 +98,41 @@ function draw(ctx, opts = {}) {
 
 function select(ctx, sel) { selected = sel; renderDetail(ctx); draw(ctx); }
 
+// Photos are read from phone storage, which gets slow once there are many of them. The card is
+// drawn straight away with the photos it showed last time, then again once the fresh list is in.
+const photoCache = new Map();
+const photoKey = (key, id) => key + ':' + id;
 async function photosFor(key, id) {
   const all = await allPhotos();
-  return all.filter((p) => p[key] === id).sort((a, b) => String(b.addedAt).localeCompare(String(a.addedAt)));
+  const list = all.filter((p) => p[key] === id).sort((a, b) => String(b.addedAt).localeCompare(String(a.addedAt)));
+  photoCache.set(photoKey(key, id), list);
+  return list;
+}
+const sameIds = (a, b) => !!a && a.length === b.length && a.every((p, i) => p.id === b[i].id);
+
+let detailRun = 0;
+async function renderDetail(ctx) {
+  const run = ++detailRun;
+  const el = document.getElementById('mapDetail');
+  if (!el) return;
+  draftDetail(ctx, el, null);
+  if (!selected) return;
+  const field = selected.type === 'shot' ? 'shotId' : 'fieldPinId', id = selected.id;
+  const before = photoCache.get(photoKey(field, id));
+  const fresh = await photosFor(field, id);
+  if (!selected || selected.id !== id) return;
+  // Only the newest call redraws, and only when the photos changed, so taps never land on a stale card.
+  if (run === detailRun && el.isConnected && !sameIds(before, fresh)) draftDetail(ctx, el, fresh);
 }
 
-async function renderDetail(ctx) {
-  const el = document.getElementById('mapDetail');
+function draftDetail(ctx, el, freshPhotos) {
   if (!selected) { el.innerHTML = '<p class="sub">Tap a shot or marker to see its photos and notes. The blue dot is you, and the target button under the zoom buttons jumps the map to it. Tap the orange + to drop a coupling, box or other marker where you are standing.</p>'; return; }
   const s = store.get();
   const shop = store.shop();
   if (selected.type === 'shot') {
     const x = s.shots.find((y) => y.id === selected.id);
-    if (!x) { selected = null; return renderDetail(ctx); }
-    const photos = await photosFor('shotId', x.id);
+    if (!x) { selected = null; return draftDetail(ctx, el, null); }
+    const photos = freshPhotos || photoCache.get(photoKey('shotId', x.id)) || [];
     if (!isBore(x)) { el.innerHTML = workCard(x, photos, shop); return; }
     const dist = shop && validLatLon(x.lat, x.lon) ? ' · ' + milesBetween(shop, { lat: +x.lat, lon: +x.lon }).toFixed(1) + ' mi from shop' : '';
     el.innerHTML = '<div class="card"><div class="between"><div><h2>' + esc(x.name) + '</h2><div class="sub">' + fmt(x.feet) + ' ft' + (x.pipeSize ? ' · ' + esc(x.pipeSize) : '') + (x.depth ? ' · ' + esc(x.depth) + ' deep' : '') + dist + '</div></div></div>' +
@@ -126,8 +147,8 @@ async function renderDetail(ctx) {
       '<div class="row"><button class="btn ghost" data-a="edit">Edit shot</button><button class="btn ghost danger-text" data-a="delshot">Delete shot</button></div></div>';
   } else {
     const m = s.markers.find((y) => y.id === selected.id);
-    if (!m) { selected = null; return renderDetail(ctx); }
-    const photos = await photosFor('fieldPinId', m.id);
+    if (!m) { selected = null; return draftDetail(ctx, el, null); }
+    const photos = freshPhotos || photoCache.get(photoKey('fieldPinId', m.id)) || [];
     el.innerHTML = '<div class="card"><div class="between"><div><h2>' + esc(store.markerName(m.kind)) + (m.name ? ' · ' + esc(m.name) : '') + '</h2><div class="sub">Saved ' + esc(dayOf(m.at)) + ' ' + esc(timeOf(m.at)) + (m.accuracy ? ' · GPS ±' + m.accuracy + ' ft' : '') + '</div></div></div>' +
       (m.notes ? '<p>' + esc(m.notes) + '</p>' : '') + photoStrip(photos) +
       '<div class="row"><button class="btn ghost" data-a="mphoto">+ Photo</button><button class="btn ghost" data-a="medit">Edit notes</button></div>' +
@@ -191,7 +212,14 @@ const photoStrip = (photos) => (photos.length ? '<div class="photos">' + photos.
 
 async function onDetailClick(e, ctx) {
   const st = e.target.closest('[data-status]');
-  if (st) { await A.setShotStatus(null, selected.id, st.dataset.status); renderDetail(ctx); draw(ctx); return; }
+  if (st) {
+    // Show the tap right away, then save.
+    st.parentElement.querySelectorAll('[data-status]').forEach((b) => b.setAttribute('aria-pressed', String(b === st)));
+    const x = store.get().shots.find((y) => y.id === selected.id);
+    await A.setShotStatus(null, selected.id, st.dataset.status);
+    if (x) toast(x.name + ': ' + statusName(x).toLowerCase() + '.');
+    renderDetail(ctx); draw(ctx); return;
+  }
   const rd = e.target.closest('[data-reading]');
   if (rd) { A.addReading({ render: () => { renderDetail(ctx); draw(ctx); } }, selected.id, rd.dataset.reading); return; }
   const ph = e.target.closest('[data-photo]');
