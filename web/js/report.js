@@ -73,16 +73,16 @@ function buildReport(state, { title, label, shopAddress, shots, entries, markers
   const shotName = (id) => shots.find((s) => s.id === id)?.name || '';
   const asbuilt = [];
   for (const s of shots) {
-    if (s.lat !== '' && s.lat != null) asbuilt.push({ kind: isTrench(s) ? 'Trench point A' : isLinear(s) ? 'Entry' : kindName(s), name: s.name, lat: Number(s.lat), lon: Number(s.lon), depth: '', size: s.pipeSize || '', details: '', date: dayOf(s.startedAt || s.createdAt), accuracy: '' });
+    if (s.lat !== '' && s.lat != null) asbuilt.push({ kind: isTrench(s) ? kindName(s) + ' point A' : isLinear(s) ? 'Entry' : kindName(s), name: s.name, lat: Number(s.lat), lon: Number(s.lon), depth: '', size: s.pipeSize || '', details: '', date: dayOf(s.startedAt || s.createdAt), accuracy: '' });
     for (const r of [...(s.readings || [])].sort((a, b) => (Number(a.rod) || 0) - (Number(b.rod) || 0))) {
       if (r.lat === '' || r.lat == null) continue;
       asbuilt.push({ kind: 'Rod ' + (r.rod ?? ''), name: s.name, lat: Number(r.lat), lon: Number(r.lon), depth: r.depthIn != null ? r1(r.depthIn / 12) : '', size: s.pipeSize || '', details: [depthText(r.depthIn).trim(), r.pitch !== '' && r.pitch != null ? 'pitch ' + r.pitch + '%' : '', r.note, r.accuracy ? 'GPS ±' + r.accuracy + ' ft' : ''].filter(Boolean).join(' · '), date: dayOf(r.at), accuracy: '' });
     }
     for (const p of isTrench(s) ? trenchPoints(s) : []) {
       if (p.lat === '' || p.lat == null) continue;
-      asbuilt.push({ kind: 'Trench ' + String(p.label || 'point').toLowerCase(), name: s.name, lat: Number(p.lat), lon: Number(p.lon), depth: '', size: s.pipeSize || '', details: p.accuracy ? 'GPS ±' + p.accuracy + ' ft' : '', date: dayOf(p.at), accuracy: '' });
+      asbuilt.push({ kind: kindName(s) + ' ' + String(p.label || 'point').toLowerCase(), name: s.name, lat: Number(p.lat), lon: Number(p.lon), depth: '', size: s.pipeSize || '', details: p.accuracy ? 'GPS ±' + p.accuracy + ' ft' : '', date: dayOf(p.at), accuracy: '' });
     }
-    if (s.endLat !== '' && s.endLat != null) asbuilt.push({ kind: isTrench(s) ? 'Trench point B' : 'Exit', name: s.name, lat: Number(s.endLat), lon: Number(s.endLon), depth: '', size: s.pipeSize || '', details: '', date: dayOf(s.completedAt), accuracy: '' });
+    if (s.endLat !== '' && s.endLat != null) asbuilt.push({ kind: isTrench(s) ? kindName(s) + ' point B' : 'Exit', name: s.name, lat: Number(s.endLat), lon: Number(s.endLon), depth: '', size: s.pipeSize || '', details: '', date: dayOf(s.completedAt), accuracy: '' });
   }
   for (const m of markers) asbuilt.push({ kind: name(m.kind), name: m.name || shotName(m.shotId), lat: Number(m.lat), lon: Number(m.lon), depth: '', size: '', details: [m.notes, m.accuracy ? 'GPS ±' + m.accuracy + ' ft' : ''].filter(Boolean).join(' · '), date: dayOf(m.at), accuracy: '' });
   const doneFeet = shots.filter((s) => s.status === 'done').reduce((a, s) => a + (Number(s.feet) || 0), 0);

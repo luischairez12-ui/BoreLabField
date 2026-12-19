@@ -413,25 +413,28 @@ export function addWork(ctx) {
   actionSheet('What are you adding?', [
     { label: 'Bore shot', icon: KINDS.bore.letter, hot: true, run: () => addShot(ctx) },
     { label: 'Trench · start here (point A)', icon: KINDS.trench.letter, hot: true, run: () => startTrench(ctx) },
+    { label: 'Plow · start here (point A)', icon: KINDS.plow.letter, hot: true, run: () => startTrench(ctx, 'plow') },
     { label: 'Box job here', icon: KINDS.box.letter, run: () => addSpotJob(ctx, 'box') },
     { label: 'Handhole job here', icon: KINDS.handhole.letter, run: () => addSpotJob(ctx, 'handhole') },
   ]);
 }
 
-/** Start a trench where you stand: point A is saved with its GPS coordinates. No length needed yet. */
-export async function startTrench(ctx) {
+/** Start a trench (or plowing) where you stand: point A is saved with its GPS coordinates. No length needed yet. */
+export async function startTrench(ctx, kind = 'trench') {
+  if (!KINDS[kind]?.walked) kind = 'trench';
+  const word = kind === 'plow' ? 'plow' : 'trench';
   const fix = gps();
-  const v = await form('Start a trench', [
-    { id: 'name', label: 'Name', value: nextName(store.get().shots, 'trench', { day: today() }), required: true },
+  const v = await form(kind === 'plow' ? 'Start plowing' : 'Start a trench', [
+    { id: 'name', label: 'Name', value: nextName(store.get().shots, kind, { day: today() }), required: true },
     { id: 'pipeSize', label: 'Pipe / conduit size', type: 'select', value: '', options: PIPE_SIZES.map((x) => [x, x || 'Not set']) },
     { id: 'depth', label: 'Depth', value: '', placeholder: 'e.g. 24 in' },
     { id: 'notes', label: 'Notes', type: 'textarea', value: '', placeholder: 'Address, what it feeds, crossings…' },
-  ], { submit: 'Start trench here', intro: 'Point A is saved where you are standing now. You do not need the length yet: walk to the end and tap "End here", then type the real length when you have it.' });
+  ], { submit: 'Start ' + word + ' here', intro: 'Point A is saved where you are standing now. You do not need the length yet: walk to the end and tap "End here", then type the real length when you have it.' });
   if (!v) return null;
   const pos = await fix;
   const id = uid(), now = nowIso();
   store.update((s) => {
-    s.shots.push({ id, jobId: s.activeJobId, kind: 'trench', ...v, feet: '', address: '', lat: pos?.lat ?? '', lon: pos?.lon ?? '', accuracy: pos?.accuracy ?? null, endLat: '', endLon: '', points: [], status: 'drilling', createdAt: now, startedAt: now, completedAt: '', scheduledDay: '' });
+    s.shots.push({ id, jobId: s.activeJobId, kind, ...v, feet: '', address: '', lat: pos?.lat ?? '', lon: pos?.lon ?? '', accuracy: pos?.accuracy ?? null, endLat: '', endLon: '', points: [], status: 'drilling', createdAt: now, startedAt: now, completedAt: '', scheduledDay: '' });
   });
   toast(pos ? v.name + ' started. Point A: ' + here(pos) : v.name + ' started, but there was no GPS fix. Tap "Point A here" when you have signal.', 8000);
   ctx?.render?.({ select: { type: 'shot', id } });
@@ -470,8 +473,8 @@ export async function endTrench(ctx, shotId) {
   const est = gpsFeet(store.get().shots.find((y) => y.id === shotId));
   toast('Point B saved: ' + here(pos), 6000);
   const v = await form('End of ' + x.name, [
-    { id: 'feet', label: 'Actual length (ft)', type: 'number', value: feetOf(x) || '', hint: 'Leave it empty if you will measure it later. The trench shows "needs length" until you type it in.' },
-  ], { submit: 'Trench done', intro: 'Point B: ' + here(pos) + '. By GPS it is about ' + est + ' ft from point A' + ((x.points || []).length ? ' along the points you saved' : '') + '.' });
+    { id: 'feet', label: 'Actual length (ft)', type: 'number', value: feetOf(x) || '', hint: 'Leave it empty if you will measure it later. The ' + KINDS[kindOf(x)].short.toLowerCase() + ' shows "needs length" until you type it in.' },
+  ], { submit: KINDS[kindOf(x)].short + ' done', intro: 'Point B: ' + here(pos) + '. By GPS it is about ' + est + ' ft from point A' + ((x.points || []).length ? ' along the points you saved' : '') + '.' });
   const feet = v ? Number(v.feet) : 0;
   store.update((s) => {
     const y = s.shots.find((q) => q.id === shotId);
@@ -537,7 +540,7 @@ async function editWork(ctx, x) {
     { id: 'kind', label: 'Type', type: 'select', value: k, options: Object.entries(KINDS).map(([key, d]) => [key, d.name]) },
     { id: 'name', label: 'Name', value: x.name, required: true },
   ];
-  if (k === 'trench') fields.push(
+  if (KINDS[k].walked) fields.push(
     { id: 'feet', label: 'Actual length (ft)', type: 'number', value: feetOf(x) || '', hint: gpsFeet(x) ? 'By GPS about ' + gpsFeet(x) + ' ft.' : '' },
     { id: 'pipeSize', label: 'Pipe / conduit size', type: 'select', value: x.pipeSize || '', options: PIPE_SIZES.map((p) => [p, p || 'Not set']) },
     { id: 'depth', label: 'Depth', value: x.depth || '' });

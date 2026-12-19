@@ -13,7 +13,7 @@ let showArchived = false;
 function countText(list) {
   const n = {};
   for (const x of list) n[kindOf(x)] = (n[kindOf(x)] || 0) + 1;
-  const word = { bore: ['shot', 'shots'], trench: ['trench', 'trenches'], box: ['box', 'boxes'], handhole: ['handhole', 'handholes'] };
+  const word = { bore: ['shot', 'shots'], trench: ['trench', 'trenches'], plow: ['plow', 'plows'], box: ['box', 'boxes'], handhole: ['handhole', 'handholes'] };
   const parts = Object.keys(word).filter((k) => n[k]).map((k) => n[k] + ' ' + word[k][n[k] === 1 ? 0 : 1]);
   return parts.length ? parts.join(', ') : '0 shots';
 }
@@ -76,6 +76,7 @@ export default {
   fab: (ctx) => [
     { label: 'Bore shot', icon: 'S', hot: true, run: () => A.addShot(ctx) },
     { label: 'Trench · start here', icon: KINDS.trench.letter, hot: true, run: () => A.startTrench(ctx) },
+    { label: 'Plow · start here', icon: KINDS.plow.letter, hot: true, run: () => A.startTrench(ctx, 'plow') },
     { label: 'Box job here', icon: KINDS.box.letter, run: () => A.addSpotJob(ctx, 'box') },
     { label: 'Handhole job here', icon: KINDS.handhole.letter, run: () => A.addSpotJob(ctx, 'handhole') },
     { label: 'New job', icon: '+', run: () => editJob(ctx, null) },

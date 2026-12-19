@@ -6,7 +6,8 @@ import * as store from '../store.js';
 import * as A from '../actions.js';
 import { allPhotos, deletePhoto } from '../media.js';
 import { form, toast, confirmSheet, photoViewer, gps, noteFix } from '../ui.js';
-import { esc, fmt, dayOf, timeOf, validLatLon, milesBetween, depthText } from '../util.js';
+import { esc, fmt, dayOf, timeOf, validLatLon, milesBetween, feetBetween, depthText } from '../util.js';
+import { STATUSES, GROUPS, groupOf, boardCounts, matches, rowLine, clusterPoints, groupStatus, distanceText } from '../mapboard.js';
 import { SOURCES, tilesForBounds, boundsAround, saveTiles, MAX_SAVE_TILES } from '../tiles.js';
 import { pathPoints, profile, orderedReadings, deepest, pathFeet } from '../borepath.js';
 import { openVoice } from '../voicelog.js';
@@ -16,7 +17,7 @@ const ICON = '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15
 const L = () => window.L;
 
 let map = null, layer = null, youMarker = null, watchId = null, lastView = null, lastFix = null;
-let filter = 'all', scope = 'job', selected = null, dayFilter = '';
+let filter = 'all', scope = 'job', selected = null, dayFilter = '', query = '', tiles = null, routeLine = null;
 
 function cachedTileLayer(src) {
   const Layer = L().TileLayer.extend({
@@ -43,35 +44,68 @@ function cachedTileLayer(src) {
 }
 
 const letterIcon = (letter, cls) => L().divIcon({ className: '', html: '<span class="mk ' + cls + '">' + esc(letter) + '</span>', iconSize: [28, 28], iconAnchor: [14, 14] });
+// Numbered bubble with a soft ring, for pins that sit on top of each other at this zoom.
+const groupIcon = (n, st) => L().divIcon({ className: '', html: '<span class="grp ' + st + '"><b>' + n + '</b></span>', iconSize: [56, 56], iconAnchor: [28, 28] });
 
-function records() {
+const inGroup = (x, isMarker) => filter === 'all' || groupOf(x, isMarker) === filter;
+
+// Everything on the board before the status filter, so the counts always add up.
+function boardItems() {
   const s = store.get();
   const inScope = (x) => scope === 'all' || x.jobId === s.activeJobId;
   const onDay = (dates) => !dayFilter || dates.some((d) => dayOf(d) === dayFilter);
-  const shots = s.shots.filter(inScope).filter((x) => filter === 'all' || (filter === 'done' ? x.status === 'done' : x.status !== 'done')).filter((x) => onDay([x.createdAt, x.startedAt, x.completedAt]));
-  const markers = s.markers.filter(inScope).filter((x) => onDay([x.at]));
+  const jobName = (id) => s.jobs?.find((j) => j.id === id)?.name || '';
+  const shots = s.shots.filter(inScope).filter((x) => onDay([x.createdAt, x.startedAt, x.completedAt])).filter((x) => matches(x, query, jobName(x.jobId)));
+  const markers = s.markers.filter(inScope).filter((x) => onDay([x.at])).filter((m) => !query || matches({ name: m.name || store.markerName(m.kind), kind: 'bore', notes: m.notes, address: store.markerName(m.kind) }, query, jobName(m.jobId)));
   return { shots, markers };
 }
 
-function draw(ctx, opts = {}) {
-  if (!map) return;
-  layer.clearLayers();
+function records() {
+  const { shots, markers } = boardItems();
+  return { shots: shots.filter((x) => inGroup(x)), markers: markers.filter((m) => inGroup(m, true)) };
+}
+
+// All the spots the map should fit into view.
+function boundsPoints() {
   const { shots, markers } = records();
   const pts = [];
   const shop = store.shop();
-  if (shop) { L().marker([shop.lat, shop.lon], { icon: letterIcon('⌂', 'shop'), title: 'Shop' }).addTo(layer).bindTooltip('Shop'); pts.push([shop.lat, shop.lon]); }
+  if (shop && !query) pts.push([shop.lat, shop.lon]);
+  for (const s of shots) if (validLatLon(s.lat, s.lon)) { pts.push([+s.lat, +s.lon]); pathPoints(s).forEach((p) => pts.push([p.lat, p.lon])); }
+  for (const m of markers) pts.push([m.lat, m.lon]);
+  return pts;
+}
+
+// Sets the view (only when asked), then draws.
+function draw(ctx, opts = {}) {
+  if (!map) return;
+  const focus = opts.focusMarker ? store.get().markers.find((m) => m.id === opts.focusMarker) : null;
+  const pts = boundsPoints();
+  if (focus) map.setView([focus.lat, focus.lon], Math.max(lastView?.zoom || 0, 18));
+  else if (lastView && !opts.fit) map.setView(lastView.center, lastView.zoom);
+  else if (pts.length) map.fitBounds(pts, { padding: [50, 50], maxZoom: 18 });
+  else map.setView([39.5, -98.35], 4);
+  drawLayers(ctx);
+}
+
+// Draws lines, pins, bubbles and labels for the current view. Runs again after every zoom.
+function drawLayers(ctx) {
+  if (!map) return;
+  layer.clearLayers();
+  routeLine = null;
+  const { shots, markers } = records();
+  const shop = store.shop();
+  if (shop) L().marker([shop.lat, shop.lon], { icon: letterIcon('⌂', 'shop'), title: 'Shop' }).addTo(layer).bindTooltip('Shop');
+  const pins = [];
   for (const s of shots) {
     if (!validLatLon(s.lat, s.lon)) continue;
     const cls = s.status === 'done' ? 'done' : s.status === 'drilling' ? 'drilling' : 'todo';
-    const a = [Number(s.lat), Number(s.lon)];
-    pts.push(a);
     // Path: entry, then each locator reading with GPS, then exit.
     const path = pathPoints(s).map((p) => [p.lat, p.lon]);
-    path.forEach((p) => pts.push(p));
     if (path.length > 1) {
       L().polyline(path, { className: 'shotline ' + cls + (isTrench(s) ? ' trench' : ''), weight: s.id === selected?.id ? 8 : 6, dashArray: s.status === 'done' ? null : '2 10', lineCap: 'round', lineJoin: 'round' }).addTo(layer).on('click', () => select(ctx, { type: 'shot', id: s.id }));
     }
-    for (const r of orderedReadings(s)) {
+    if (map.getZoom() >= 17) for (const r of orderedReadings(s)) {
       if (!validLatLon(r.lat, r.lon)) continue;
       L().circleMarker([Number(r.lat), Number(r.lon)], { radius: 4, className: 'reading' }).addTo(layer)
         .bindTooltip((r.rod !== '' ? 'Rod ' + esc(r.rod) + ' · ' : '') + (r.depthIn != null ? depthText(r.depthIn) : ''))
@@ -81,22 +115,88 @@ function draw(ctx, opts = {}) {
       const end = L().circleMarker([Number(s.endLat), Number(s.endLon)], { radius: 6, className: 'shotend ' + cls }).addTo(layer).on('click', () => select(ctx, { type: 'shot', id: s.id }));
       if (isTrench(s)) end.bindTooltip(s.name + ' · point B');
     }
-    L().marker(a, { icon: letterIcon(pinLabel(s), 'shot k-' + kindOf(s) + ' ' + cls + (s.id === selected?.id ? ' sel' : '')), title: s.name + (isTrench(s) ? ' · point A' : '') }).addTo(layer).on('click', () => select(ctx, { type: 'shot', id: s.id }));
+    pins.push({ type: 'shot', id: s.id, lat: +s.lat, lon: +s.lon, status: s.status, rec: s });
   }
-  for (const m of markers) {
-    pts.push([m.lat, m.lon]);
-    L().marker([m.lat, m.lon], { icon: letterIcon(store.markerLetter(m.kind), 'marker k-' + m.kind + (m.id === selected?.id ? ' sel' : '')) }).addTo(layer).on('click', () => select(ctx, { type: 'marker', id: m.id }));
+  for (const m of markers) pins.push({ type: 'marker', id: m.id, lat: +m.lat, lon: +m.lon, rec: m });
+  // Pins closer than a finger's width on screen become one numbered bubble; the picked one always stays a pin.
+  const pinned = pins.filter((p) => p.id === selected?.id);
+  const loose = pins.filter((p) => p.id !== selected?.id).map((p) => Object.assign(p, map.latLngToLayerPoint([p.lat, p.lon])));
+  const groups = map.getZoom() >= map.getMaxZoom() ? loose.map((p) => ({ items: [p] })) : clusterPoints(loose, 38);
+  const labels = map.getZoom() >= 15;
+  for (const g of groups) {
+    if (g.items.length > 1) {
+      const ll = map.layerPointToLatLng([g.x, g.y]);
+      L().marker(ll, { icon: groupIcon(g.items.length, groupStatus(g.items)), title: g.items.length + ' items here, tap to zoom in', zIndexOffset: 500 }).addTo(layer)
+        .on('click', () => map.fitBounds(g.items.map((p) => [p.lat, p.lon]), { padding: [60, 60], maxZoom: map.getMaxZoom() }));
+    } else pinned.push(g.items[0]);
   }
-  const focus = opts.focusMarker ? store.get().markers.find((m) => m.id === opts.focusMarker) : null;
-  if (focus) map.setView([focus.lat, focus.lon], Math.max(lastView?.zoom || 0, 18));
-  else if (lastView && !opts.fit) map.setView(lastView.center, lastView.zoom);
-  else if (pts.length) map.fitBounds(pts, { padding: [40, 40], maxZoom: 18 });
-  else map.setView([39.5, -98.35], 4);
+  for (const p of pinned) {
+    const sel = p.id === selected?.id;
+    if (p.type === 'shot') {
+      const s = p.rec, cls = s.status === 'done' ? 'done' : s.status === 'drilling' ? 'drilling' : 'todo';
+      const mk = L().marker([p.lat, p.lon], { icon: letterIcon(pinLabel(s), 'shot k-' + kindOf(s) + ' ' + cls + (sel ? ' sel' : '')), title: s.name + (isTrench(s) ? ' · point A' : ''), zIndexOffset: sel ? 1000 : 0 }).addTo(layer).on('click', () => select(ctx, { type: 'shot', id: s.id }));
+      if (labels || sel) mk.bindTooltip(esc(s.address || s.name), { permanent: true, direction: 'right', offset: [14, 0], className: 'tag ' + cls + (sel ? ' sel' : '') });
+    } else {
+      const m = p.rec;
+      L().marker([p.lat, p.lon], { icon: letterIcon(store.markerLetter(m.kind), 'marker k-' + m.kind + (sel ? ' sel' : '')), zIndexOffset: sel ? 1000 : 0 }).addTo(layer).on('click', () => select(ctx, { type: 'marker', id: m.id }));
+    }
+  }
+  drawRoute();
   const missing = shots.filter((s) => !validLatLon(s.lat, s.lon)).length;
-  document.getElementById('mapNote').textContent = missing ? missing + ' item' + (missing > 1 ? 's have' : ' has') + ' no GPS yet. Open it from Jobs and save its spot when you are standing on it.' : '';
+  const note = document.getElementById('mapNote');
+  if (note) note.textContent = missing ? missing + ' item' + (missing > 1 ? 's have' : ' has') + ' no GPS yet. Open it from Jobs and save its spot when you are standing on it.' : '';
 }
 
-function select(ctx, sel) { selected = sel; renderDetail(ctx); draw(ctx); }
+// Dotted line from you (blue dot) to the picked item, with how far it is.
+function selectedSpot() {
+  if (!selected) return null;
+  const r = records();
+  const x = selected.type === 'shot' ? r.shots.find((y) => y.id === selected.id) : r.markers.find((y) => y.id === selected.id);
+  return x && validLatLon(x.lat, x.lon) ? [+x.lat, +x.lon] : null;
+}
+function drawRoute() {
+  if (!map || !layer) return;
+  if (routeLine) { layer.removeLayer(routeLine); routeLine = null; }
+  const to = selectedSpot();
+  if (!to || !lastFix) return;
+  const ft = feetBetween({ lat: lastFix[0], lon: lastFix[1] }, { lat: to[0], lon: to[1] });
+  if (ft < 30) return;
+  routeLine = L().polyline([lastFix, to], { className: 'route', weight: 3, dashArray: '4 8', interactive: false }).addTo(layer)
+    .bindTooltip(distanceText(ft), { permanent: true, direction: 'center', className: 'tag dist' });
+}
+
+// The board: a tile per kind of work (tap to show only that), then one row per item.
+function renderBoard(ctx) {
+  const all = boardItems();
+  const c = boardCounts(all.shots, all.markers);
+  if (filter !== 'all' && !c.tiles.some((t) => t.key === filter)) filter = 'all';
+  const tilesEl = document.getElementById('boardTiles');
+  if (tilesEl) tilesEl.innerHTML = '<button class="stat g-all" data-filter="all" aria-pressed="' + (filter === 'all') + '"><b>' + c.all + '</b><small>All</small></button>' +
+    c.tiles.map((t) => '<button class="stat g-' + t.key + '" data-filter="' + t.key + '" aria-pressed="' + (filter === t.key) + '"><b>' + t.count + '</b><small>' + esc(t.name) + '</small></button>').join('');
+  const list = document.getElementById('boardList');
+  if (!list) return;
+  const { shots, markers } = records();
+  const order = { drilling: 0, todo: 1, done: 2 };
+  const jobName = (id) => (scope === 'all' ? store.get().jobs?.find((j) => j.id === id)?.name || '' : '');
+  const rows = [
+    ...shots.slice().sort((a, b) => (order[a.status] ?? 1) - (order[b.status] ?? 1) || String(a.name).localeCompare(String(b.name), undefined, { numeric: true }))
+      .map((x) => ({ id: x.id, type: 'shot', av: pinLabel(x), cls: 'k-' + kindOf(x), name: x.name, line: [rowLine(x), jobName(x.jobId), validLatLon(x.lat, x.lon) ? '' : 'no GPS'], st: STATUSES.includes(x.status) ? x.status : 'todo', stName: statusName(x) })),
+    ...markers.slice().sort((a, b) => String(b.at).localeCompare(String(a.at)))
+      .map((m) => ({ id: m.id, type: 'marker', av: store.markerLetter(m.kind), cls: 'marker k-' + m.kind, name: m.name || store.markerName(m.kind), line: [m.name ? store.markerName(m.kind) : '', 'Saved ' + dayOf(m.at) + ' ' + timeOf(m.at), jobName(m.jobId)], st: 'pin', stName: 'Marker' })),
+  ];
+  const title = filter === 'all' ? 'All work' : GROUPS.find((g) => g.key === filter)?.name;
+  const head = '<div class="between boardhead"><b>' + esc(title) + ' · ' + rows.length + '</b>' + (c.work && filter === 'all' ? '<small>' + c.done + ' of ' + c.work + ' done</small>' : '') + '</div>';
+  list.innerHTML = head + (rows.length ? rows.map((r) =>
+    '<button class="brow' + (r.id === selected?.id ? ' sel' : '') + '" data-pick="' + esc(r.type + ':' + r.id) + '"><span class="av ' + esc(r.cls) + '">' + esc(r.av) + '</span><span class="bt"><b>' + esc(r.name) + '</b><small>' + esc(r.line.filter(Boolean).join(' · ')) + '</small></span><span class="dot st-' + r.st + '" title="' + esc(r.stName) + '" aria-label="' + esc(r.stName) + '"></span></button>').join('')
+    : '<p class="sub">' + (query ? 'Nothing matches "' + esc(query) + '".' : 'Nothing here yet. Tap the orange + to add work at your spot.') + '</p>');
+}
+
+function select(ctx, sel, opts = {}) {
+  selected = sel;
+  renderDetail(ctx); drawLayers(ctx); renderBoard(ctx);
+  const to = selectedSpot();
+  if (opts.pan && to && map) map.setView(to, Math.max(map.getZoom(), 17));
+}
 
 // Photos are read from phone storage, which gets slow once there are many of them. The card is
 // drawn straight away with the photos it showed last time, then again once the fresh list is in.
@@ -218,17 +318,17 @@ async function onDetailClick(e, ctx) {
     const x = store.get().shots.find((y) => y.id === selected.id);
     await A.setShotStatus(null, selected.id, st.dataset.status);
     if (x) toast(x.name + ': ' + statusName(x).toLowerCase() + '.');
-    renderDetail(ctx); draw(ctx); return;
+    renderDetail(ctx); drawLayers(ctx); renderBoard(ctx); return;
   }
   const rd = e.target.closest('[data-reading]');
-  if (rd) { A.addReading({ render: () => { renderDetail(ctx); draw(ctx); } }, selected.id, rd.dataset.reading); return; }
+  if (rd) { A.addReading({ render: () => { renderDetail(ctx); drawLayers(ctx); renderBoard(ctx); } }, selected.id, rd.dataset.reading); return; }
   const ph = e.target.closest('[data-photo]');
   if (ph) { viewPhoto(ph.dataset.photo, ph.src, ctx); return; }
   const cp = e.target.closest('[data-copy]');
   if (cp) { try { await navigator.clipboard.writeText(cp.dataset.copy); toast('Copied ' + cp.dataset.copy); } catch (_) { toast(cp.dataset.copy, 8000); } return; }
   const a = e.target.closest('[data-a]')?.dataset.a;
   if (!a) return;
-  const rerender = { render: () => { renderDetail(ctx); draw(ctx); } };
+  const rerender = { render: () => { renderDetail(ctx); drawLayers(ctx); renderBoard(ctx); } };
   if (a === 'entry') A.setShotPoint(rerender, selected.id, 'start');
   if (a === 'exit') A.setShotPoint(rerender, selected.id, 'end');
   if (a === 'photo') A.addPhoto(rerender, { shotId: selected.id });
@@ -274,10 +374,11 @@ async function findMe() {
   if (!ll || !map) { toast('Could not get your GPS position. Check that location is on for BoreLab.'); return; }
   map.setView(ll, Math.max(map.getZoom() || 0, 18));
   if (!youMarker) youMarker = L().circleMarker(ll, { radius: 8, className: 'you', weight: 3 }).addTo(map).bindTooltip('You');
+  drawRoute();
 }
 function findMeControl() {
   const C = L().Control.extend({
-    options: { position: 'topleft' },
+    options: { position: 'topright' },
     onAdd() {
       const box = L().DomUtil.create('div', 'leaflet-bar findme');
       const b = L().DomUtil.create('a', '', box);
@@ -319,6 +420,7 @@ function startWatch() {
     noteFix(p.coords.latitude, p.coords.longitude, p.coords.accuracy);
     if (!youMarker) youMarker = L().circleMarker(ll, { radius: 8, className: 'you', weight: 3 }).addTo(map).bindTooltip('You');
     else youMarker.setLatLng(ll);
+    if (selected) drawRoute();
   }, () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
 }
 
@@ -328,27 +430,54 @@ export default {
   render(el, ctx) {
     if (ctx.day !== undefined) dayFilter = ctx.day || '';
     if (ctx.select) selected = ctx.select;
+    const sat = store.get().settings.mapLayer === 'satellite';
+    const job = store.activeJob();
     el.innerHTML =
       (dayFilter ? '<div class="verdict good between">Showing ' + esc(dayFilter) + ' only<button class="chip" data-clearday>Show all days</button></div>' : '') +
-      '<div class="chips">' + [['all', 'All work'], ['todo', 'To do'], ['done', 'Done']].map(([k, t]) => '<button class="chip" data-filter="' + k + '" aria-pressed="' + (filter === k) + '">' + t + '</button>').join('') +
-      '<button class="chip" data-scope aria-pressed="' + (scope === 'all') + '">' + (scope === 'all' ? 'All jobs' : 'This job') + '</button>' +
-      '<button class="chip" data-layer aria-pressed="' + (store.get().settings.mapLayer === 'satellite') + '">' + (store.get().settings.mapLayer === 'satellite' ? 'Satellite' : 'Street') + '</button>' +
-      '<button class="chip" data-saveoffline>Save area offline</button></div>' +
-      '<div class="mapbox"><div id="leaf" role="application" aria-label="Jobsite map"></div></div><p class="sub" id="mapNote"></p><div id="mapDetail"></div>';
+      '<section class="board">' +
+        '<div class="between boardtop"><div><small class="kind">Job board</small><h2>' + esc(scope === 'all' ? 'All jobs' : job?.name || 'This job') + '</h2></div>' +
+        '<button class="chip" data-scope aria-pressed="' + (scope === 'all') + '">' + (scope === 'all' ? 'Show this job' : 'Show all jobs') + '</button></div>' +
+        '<div class="stats board-tiles" id="boardTiles"></div>' +
+        '<div class="mapbox">' +
+          '<div class="mapbar"><label class="msearch"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>' +
+            '<input type="search" id="mapq" placeholder="Search shot, plow, box…" value="' + esc(query) + '" aria-label="Search the map" enterkeyhint="search"></label>' +
+            '<div class="seg two mlayer"><button data-layer="street" aria-pressed="' + !sat + '">Map</button><button data-layer="satellite" aria-pressed="' + sat + '">Satellite</button></div></div>' +
+          '<div id="leaf" class="' + (sat ? 'sat' : 'street') + '" role="application" aria-label="Jobsite map"></div>' +
+          '<button class="chip msave" data-saveoffline>Save area offline</button>' +
+        '</div>' +
+        '<div class="boardlist" id="boardList"></div>' +
+      '</section>' +
+      '<p class="sub" id="mapNote"></p><div id="mapDetail"></div>';
+    renderBoard(ctx);
     if (!L()) { document.getElementById('leaf').innerHTML = '<p class="sub" style="padding:16px">The map could not load.</p>'; return; }
     if (map) { lastView = { center: map.getCenter(), zoom: map.getZoom() }; map.remove(); map = null; youMarker = null; }
-    map = L().map('leaf', { zoomControl: true, attributionControl: true });
-    cachedTileLayer(SOURCES[store.get().settings.mapLayer] || SOURCES.street).addTo(map);
+    map = L().map('leaf', { zoomControl: false, attributionControl: true });
+    L().control.zoom({ position: 'topright' }).addTo(map);
+    tiles = cachedTileLayer(SOURCES[store.get().settings.mapLayer] || SOURCES.street).addTo(map);
     findMeControl().addTo(map);
     layer = L().layerGroup().addTo(map);
+    if (lastFix) youMarker = L().circleMarker(lastFix, { radius: 8, className: 'you', weight: 3 }).addTo(map).bindTooltip('You');
     draw(ctx, { fit: !lastView || ctx.fit, focusMarker: ctx.focusMarker });
+    map.on('zoomend', () => drawLayers(ctx));
     renderDetail(ctx);
     startWatch();
+    const refit = () => { lastView = null; renderBoard(ctx); draw(ctx, { fit: true }); };
+    el.oninput = (e) => { if (e.target.id === 'mapq') { query = e.target.value.trim(); refit(); } };
     el.onclick = (e) => {
       const f = e.target.closest('[data-filter]');
-      if (f) { filter = f.dataset.filter; lastView = null; ctx.render({ fit: true }); return; }
+      if (f) { filter = filter === f.dataset.filter ? 'all' : f.dataset.filter; refit(); return; }
+      const pk = e.target.closest('[data-pick]');
+      if (pk) { const [type, id] = pk.dataset.pick.split(/:(.*)/s); select(ctx, { type, id }, { pan: true }); document.getElementById('mapDetail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
       if (e.target.closest('[data-scope]')) { scope = scope === 'all' ? 'job' : 'all'; lastView = null; ctx.render({ fit: true }); return; }
-      if (e.target.closest('[data-layer]')) { store.update((x) => { x.settings.mapLayer = x.settings.mapLayer === 'satellite' ? 'street' : 'satellite'; }); ctx.render(); return; }
+      const ly = e.target.closest('[data-layer]');
+      if (ly) {
+        if (store.get().settings.mapLayer === ly.dataset.layer || (!store.get().settings.mapLayer && ly.dataset.layer === 'street')) return;
+        store.update((x) => { x.settings.mapLayer = ly.dataset.layer; });
+        if (map && tiles) { map.removeLayer(tiles); tiles = cachedTileLayer(SOURCES[ly.dataset.layer] || SOURCES.street).addTo(map); tiles.bringToBack(); }
+        document.getElementById('leaf').className = ly.dataset.layer === 'satellite' ? 'sat' : 'street';
+        ly.parentElement.querySelectorAll('[data-layer]').forEach((b) => b.setAttribute('aria-pressed', String(b === ly)));
+        return;
+      }
       if (e.target.closest('[data-saveoffline]')) { saveArea(); return; }
       if (e.target.closest('[data-clearday]')) { dayFilter = ''; lastView = null; ctx.render({ fit: true }); return; }
       if (e.target.closest('#mapDetail')) onDetailClick(e, ctx);
@@ -363,6 +492,7 @@ export default {
     { label: 'Marked utility (paint/flag)', icon: '⚠', run: () => A.pickUtility(ctx) },
     { label: 'Bore shot here', icon: 'S', run: () => A.addShot(ctx) },
     { label: 'Start trench here (point A)', icon: KINDS.trench.letter, run: () => A.startTrench(ctx) },
+    { label: 'Start plow here (point A)', icon: KINDS.plow.letter, run: () => A.startTrench(ctx, 'plow') },
     { label: 'Box job here', icon: KINDS.box.letter, run: () => A.addSpotJob(ctx, 'box') },
     { label: 'Handhole job here', icon: KINDS.handhole.letter, run: () => A.addSpotJob(ctx, 'handhole') },
     { label: 'Photo', icon: 'P', run: () => A.addPhoto(ctx) },

@@ -60,3 +60,16 @@ test('end-of-day text lists a trench without a typed length sensibly', () => {
   assert.match(t, /Trench 1 about \d+ ft by GPS/);
   assert.match(t, /Box 1(,|\))/);
 });
+
+test('plowing works like a trench: walked A to B, named per day, its own pin and status word', async () => {
+  const { isTrench, isPlow, nextName, pinLabel, statusName, kindName, needsLength } = await import('../web/js/worktypes.js');
+  const plow = { kind: 'plow', name: 'Plow 1', status: 'drilling', createdAt: at };
+  assert.ok(isTrench(plow));
+  assert.ok(isPlow(plow));
+  assert.equal(kindName(plow), 'Plow');
+  assert.equal(pinLabel(plow), 'P1');
+  assert.equal(statusName(plow), 'Plowing');
+  assert.equal(nextName([plow, trench], 'plow', { day }), 'Plow 2');
+  assert.equal(nextName([plow], 'plow', { day: '2026-12-17' }), 'Plow 1');
+  assert.ok(needsLength({ ...plow, status: 'done', feet: '' }));
+});
