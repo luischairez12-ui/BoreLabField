@@ -137,7 +137,7 @@ textarea { resize: vertical; }
 .stat b { font-family: var(--display); font-size: 24px; line-height: 1; font-variant-numeric: tabular-nums; }
 .stat small { font-size: 12px; font-weight: 700; color: var(--muted); }
 .stat[aria-pressed="true"] { border-color: currentColor; }
-.stat.g-all { color: var(--ink); } .stat.g-bore { color: #e46207; background: #fdeee2; } .stat.g-trench { color: #8a5a12; background: #f6ecdc; }
+.stat.g-all { color: var(--ink); } .stat.g-bore { color: #e46207; background: #fdeee2; } .stat.g-trench { color: #8a5a12; background: #f6ecdc; } .stat.g-plow { color: #5b4a2e; background: #ece6dc; }
 .stat.g-box, .stat.g-handhole { color: #2f4858; background: #e4ecf1; } .stat.g-coupling { color: #1f7a7a; background: #e0f0ef; }
 .stat.g-utility { color: #6a1b9a; background: #f0e6f5; } .stat.g-other { color: #3d5a4a; background: #e3efe8; }
 @media (prefers-color-scheme: dark) { .stat:not(.g-all) { background: var(--bg); filter: brightness(1.35); } }
@@ -174,7 +174,7 @@ textarea { resize: vertical; }
 .brow .bt b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .brow .bt small { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .av { flex: 0 0 auto; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--bg); color: var(--ink); font: 800 12px/1 var(--body); border: 1.5px solid var(--line); }
-.av.k-trench { border-radius: 10px; } .av.k-box, .av.k-handhole { background: #17212b; color: #fff; border-color: #17212b; border-radius: 8px; }
+.av.k-trench, .av.k-plow { border-radius: 10px; } .av.k-plow { background: #efe6d6; } .av.k-box, .av.k-handhole { background: #17212b; color: #fff; border-color: #17212b; border-radius: 8px; }
 .av.marker { background: #e46207; color: #fff; border-color: transparent; }
 .av.k-coupling { background: #1f7a7a; } .av.k-gas { background: #e0b400; color: #17212b; } .av.k-power { background: #d32f2f; } .av.k-comm { background: #ef6c00; } .av.k-water { background: #1e63c4; } .av.k-sewer { background: #2e7d32; } .av.k-utility { background: #6a1b9a; }
 .dot { flex: 0 0 auto; width: 11px; height: 11px; border-radius: 50%; background: var(--muted); }
@@ -193,7 +193,8 @@ textarea { resize: vertical; }
 .leaflet-interactive.shotline.done, .leaflet-interactive.shotend.done { stroke: #2d8a4e; fill: #2d8a4e; }
 .leaflet-interactive.shotend { fill-opacity: 1; }
 /* Trenches, boxes and handholes (v1.7) */
-.mk.shot.k-trench { border-radius: 6px; }
+.mk.shot.k-trench, .mk.shot.k-plow { border-radius: 6px; }
+.mk.shot.k-plow { border-style: double; border-width: 4px; }
 .mk.shot.k-box, .mk.shot.k-handhole { border-radius: 4px; background: #17212b; color: #fff; }
 .mk.shot.k-handhole { border-radius: 50% 50% 4px 4px; }
 .leaflet-interactive.shotline.trench { stroke-dasharray: 12 6; stroke-linecap: butt; }

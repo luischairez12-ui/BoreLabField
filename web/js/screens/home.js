@@ -10,7 +10,7 @@ import { allReceipts } from '../media.js';
 import { hasDrive, daysSinceBackup } from '../backup.js';
 import { money, locked, unlockChip } from '../paylock.js';
 import { forecastFor, hoursFor, rainDuring, rainWindows } from '../weather.js';
-import { isBore, trenchOpen, needsLength, coordText, gpsFeet, lengthText, KINDS } from '../worktypes.js';
+import { isBore, isPlow, trenchOpen, needsLength, coordText, gpsFeet, lengthText, KINDS } from '../worktypes.js';
 
 const ICON = '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>';
 
@@ -153,7 +153,7 @@ function drillCard() {
   return '<div class="card drill"><h3>At the entry pit?</h3>' +
     (todo.length ? '<button class="btn big-btn" data-d="start">Start a shot</button>' : '') +
     '<button class="btn ' + (todo.length ? 'ghost' : 'big-btn') + '" data-d="new">New shot · entry pit here</button>' +
-    '<button class="btn ghost" data-t="start">Start a trench · point A here</button>' +
+    '<div class="row"><button class="btn ghost" data-t="start">Start a trench · point A here</button><button class="btn ghost" data-t="plow">Start plowing · point A here</button></div>' +
     '<p class="sub">Starting saves the entry pit where you stand. Then tap Next rod at each rod, and Exit pit at the end.</p></div>';
 }
 
@@ -165,7 +165,7 @@ function trenchCards() {
   let h = '';
   for (const t of open) {
     const g = gpsFeet(t), boxes = store.get().markers.filter((m) => m.shotId === t.id).length;
-    h += '<div class="card drill"><div class="between"><div><h3>Trenching now</h3><h2>' + esc(t.name) + '</h2><div class="sub">Point A: ' + esc(coordText(t.lat, t.lon) || 'no GPS yet') + (g ? ' · about ' + fmt(g) + ' ft so far' : '') + (boxes ? ' · ' + boxes + ' box' + (boxes === 1 ? '' : 'es') : '') + '</div></div></div>' +
+    h += '<div class="card drill"><div class="between"><div><h3>' + (isPlow(t) ? 'Plowing now' : 'Trenching now') + '</h3><h2>' + esc(t.name) + '</h2><div class="sub">Point A: ' + esc(coordText(t.lat, t.lon) || 'no GPS yet') + (g ? ' · about ' + fmt(g) + ' ft so far' : '') + (boxes ? ' · ' + boxes + ' box' + (boxes === 1 ? '' : 'es') : '') + '</div></div></div>' +
       '<div class="row"><button class="btn" data-t="box" data-id="' + esc(t.id) + '">+ Box here</button><button class="btn ghost" data-t="point" data-id="' + esc(t.id) + '">+ Point (bend)</button></div>' +
       '<button class="btn big-btn exit" data-t="end" data-id="' + esc(t.id) + '">End here · point B</button>' +
       '<button class="chip" data-t="map" data-id="' + esc(t.id) + '">See it on the map</button></div>';
@@ -176,6 +176,7 @@ function trenchCards() {
 
 function trenchClick(t, id, ctx) {
   if (t === 'start') A.startTrench(ctx);
+  if (t === 'plow') A.startTrench(ctx, 'plow');
   if (t === 'box') A.trenchPoint(ctx, id, 'box');
   if (t === 'point') A.trenchPoint(ctx, id, 'point');
   if (t === 'end') A.endTrench(ctx, id);
@@ -241,6 +242,7 @@ export default {
   fab: (ctx) => [
     { label: 'Bore shot', icon: 'S', hot: true, run: () => A.addShot(ctx) },
     { label: 'Trench · start here', icon: KINDS.trench.letter, hot: true, run: () => A.startTrench(ctx) },
+    { label: 'Plow · start here', icon: KINDS.plow.letter, hot: true, run: () => A.startTrench(ctx, 'plow') },
     { label: 'Box or handhole job', icon: KINDS.box.letter, run: () => A.addWork(ctx) },
     { label: 'Photo', icon: 'P', hot: true, run: () => A.addPhoto(ctx) },
     { label: A.clockedIn().length ? 'Clock out' : 'Clock in', icon: '⏱', run: () => A.clockInOut(ctx) },

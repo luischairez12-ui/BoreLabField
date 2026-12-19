@@ -440,7 +440,7 @@ export default {
         '<div class="stats board-tiles" id="boardTiles"></div>' +
         '<div class="mapbox">' +
           '<div class="mapbar"><label class="msearch"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>' +
-            '<input type="search" id="mapq" placeholder="Search shot, trench, box…" value="' + esc(query) + '" aria-label="Search the map" enterkeyhint="search"></label>' +
+            '<input type="search" id="mapq" placeholder="Search shot, plow, box…" value="' + esc(query) + '" aria-label="Search the map" enterkeyhint="search"></label>' +
             '<div class="seg two mlayer"><button data-layer="street" aria-pressed="' + !sat + '">Map</button><button data-layer="satellite" aria-pressed="' + sat + '">Satellite</button></div></div>' +
           '<div id="leaf" class="' + (sat ? 'sat' : 'street') + '" role="application" aria-label="Jobsite map"></div>' +
           '<button class="chip msave" data-saveoffline>Save area offline</button>' +
@@ -492,6 +492,7 @@ export default {
     { label: 'Marked utility (paint/flag)', icon: '⚠', run: () => A.pickUtility(ctx) },
     { label: 'Bore shot here', icon: 'S', run: () => A.addShot(ctx) },
     { label: 'Start trench here (point A)', icon: KINDS.trench.letter, run: () => A.startTrench(ctx) },
+    { label: 'Start plow here (point A)', icon: KINDS.plow.letter, run: () => A.startTrench(ctx, 'plow') },
     { label: 'Box job here', icon: KINDS.box.letter, run: () => A.addSpotJob(ctx, 'box') },
     { label: 'Handhole job here', icon: KINDS.handhole.letter, run: () => A.addSpotJob(ctx, 'handhole') },
     { label: 'Photo', icon: 'P', run: () => A.addPhoto(ctx) },

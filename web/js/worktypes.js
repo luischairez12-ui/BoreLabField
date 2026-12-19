@@ -1,4 +1,4 @@
-// The kinds of work a job can have: bore shots, trenches, boxes and handholes.
+// The kinds of work a job can have: bore shots, trenches, plowing, boxes and handholes.
 // They all live in state.shots so the map, calendar, crew sync and backups keep working;
 // `kind` tells them apart (old records with no kind are bore shots). Pure, tested in Node.
 
@@ -7,19 +7,23 @@ import { pathFeet } from './borepath.js';
 
 export const KINDS = {
   bore: { name: 'Bore shot', short: 'Shot', letter: 'S', linear: true },
-  trench: { name: 'Trench', short: 'Trench', letter: 'T', linear: true },
+  trench: { name: 'Trench', short: 'Trench', letter: 'T', linear: true, walked: true },
+  // Plowing works like a trench: point A where the plow goes in, points along the way, point B at the end.
+  plow: { name: 'Plow', short: 'Plow', letter: 'P', linear: true, walked: true },
   box: { name: 'Box', short: 'Box', letter: 'B', linear: false },
   handhole: { name: 'Handhole', short: 'Handhole', letter: 'H', linear: false },
 };
 
 export const kindOf = (s) => (s && KINDS[s.kind] ? s.kind : 'bore');
 export const isBore = (s) => kindOf(s) === 'bore';
-export const isTrench = (s) => kindOf(s) === 'trench';
+/** Trench or plow: walked from point A to point B, length typed when measured. */
+export const isTrench = (s) => !!KINDS[kindOf(s)].walked;
+export const isPlow = (s) => kindOf(s) === 'plow';
 export const isLinear = (s) => KINDS[kindOf(s)].linear;
 export const kindName = (s) => KINDS[kindOf(s)].name;
 
-/** Words for the status buttons: bores are "Drilling", everything else "In progress". */
-export const statusName = (s, status = s?.status) => ({ todo: 'To do', drilling: isBore(s) ? 'Drilling' : 'In progress', done: 'Done' }[status] || status);
+/** Words for the status buttons: bores are "Drilling", plows "Plowing", everything else "In progress". */
+export const statusName = (s, status = s?.status) => ({ todo: 'To do', drilling: isBore(s) ? 'Drilling' : isPlow(s) ? 'Plowing' : 'In progress', done: 'Done' }[status] || status);
 
 /** A typed-in length in feet, or 0 when none has been entered. */
 export const feetOf = (s) => { const n = Number(s?.feet); return Number.isFinite(n) && n > 0 ? n : 0; };
@@ -42,11 +46,11 @@ export function lengthText(s) {
   return fmt(0) + ' ft';
 }
 
-/** "Trench 1", "Trench 2"… counted per day (every job). Boxes and handholes are counted per job. */
+/** "Trench 1", "Plow 1"… counted per day (every job). Boxes and handholes are counted per job. */
 export function nextName(shots, kind, { day = '', jobId = '' } = {}) {
   const k = KINDS[kind] ? kind : 'bore';
   const same = (shots || []).filter((s) => kindOf(s) === k);
-  const pool = k === 'trench' ? same.filter((s) => dayOf(s.createdAt) === day) : same.filter((s) => !jobId || s.jobId === jobId);
+  const pool = KINDS[k].walked ? same.filter((s) => dayOf(s.createdAt) === day) : same.filter((s) => !jobId || s.jobId === jobId);
   const label = k === 'bore' ? 'Shot' : KINDS[k].short;
   const taken = new Set(pool.map((s) => String(s.name).toLowerCase()));
   let n = pool.length + 1;

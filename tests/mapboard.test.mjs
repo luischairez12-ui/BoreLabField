@@ -61,3 +61,9 @@ test('distance and row text read plainly', () => {
   assert.equal(rowLine(shots[3]), 'Box · Done · 24x36');
   assert.equal(rowLine(shots[2]), 'Trench · To do · length not entered');
 });
+
+test('plows get their own board tile', () => {
+  assert.equal(groupOf({ kind: 'plow' }), 'plow');
+  const c = boardCounts([{ kind: 'plow' }, { kind: 'trench' }], []);
+  assert.deepEqual(c.tiles.map((t) => t.key), ['trench', 'plow']);
+});

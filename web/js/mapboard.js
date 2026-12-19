@@ -11,6 +11,7 @@ export const STATUSES = ['todo', 'drilling', 'done'];
 export const GROUPS = [
   { key: 'bore', name: 'Bores', one: 'Bore' },
   { key: 'trench', name: 'Trench', one: 'Trench' },
+  { key: 'plow', name: 'Plow', one: 'Plow' },
   { key: 'box', name: 'Boxes', one: 'Box' },
   { key: 'handhole', name: 'HH', one: 'HH' },
   { key: 'coupling', name: 'Couplings', one: 'Coupling' },
@@ -21,7 +22,7 @@ const UTILITY = new Set(['utility', 'gas', 'power', 'comm', 'water', 'sewer']);
 
 /** Which tile a job item (shot/trench/box/handhole) or a map marker belongs to. */
 export function groupOf(item, isMarker = false) {
-  if (!isMarker) return ['trench', 'box', 'handhole'].includes(item?.kind) ? item.kind : 'bore';
+  if (!isMarker) return ['trench', 'plow', 'box', 'handhole'].includes(item?.kind) ? item.kind : 'bore';
   const k = item?.kind;
   if (k === 'coupling' || k === 'box' || k === 'handhole') return k;
   return UTILITY.has(k) ? 'utility' : 'other';
